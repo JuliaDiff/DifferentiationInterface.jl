@@ -25,7 +25,7 @@ function DI.value_and_pullback(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f!, y, prep, backend, x, ty, contexts...)
-    fc! = DI.fix_tail(f!, map(DI.unwrap, contexts)...)
+    fc! = DI.fix_tail(f!, contexts_for_input(contexts, x)...)
     function dotclosure(x, dy)
         y_copy = similar(y, eltype(x))
         fc!(y_copy, x)
@@ -49,7 +49,7 @@ function DI.value_and_pullback!(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f!, y, prep, backend, x, ty, contexts...)
-    fc! = DI.fix_tail(f!, map(DI.unwrap, contexts)...)
+    fc! = DI.fix_tail(f!, contexts_for_input(contexts, x)...)
     function dotclosure(x, dy)
         y_copy = similar(y, eltype(x))
         fc!(y_copy, x)
@@ -73,7 +73,7 @@ function DI.pullback(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f!, y, prep, backend, x, ty, contexts...)
-    fc! = DI.fix_tail(f!, map(DI.unwrap, contexts)...)
+    fc! = DI.fix_tail(f!, contexts_for_input(contexts, x)...)
     function dotclosure(x, dy)
         y_copy = similar(y, eltype(x))
         fc!(y_copy, x)
@@ -96,7 +96,7 @@ function DI.pullback!(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f!, y, prep, backend, x, ty, contexts...)
-    fc! = DI.fix_tail(f!, map(DI.unwrap, contexts)...)
+    fc! = DI.fix_tail(f!, contexts_for_input(contexts, x)...)
     function dotclosure(x, dy)
         y_copy = similar(y, eltype(x))
         fc!(y_copy, x)
@@ -133,10 +133,11 @@ end
 
 ### Without contexts
 
-struct ReverseDiffTwoArgJacobianPrep{SIG, C, T} <: DI.JacobianPrep{SIG}
+struct ReverseDiffTwoArgJacobianPrep{SIG, C, T, PC} <: DI.JacobianPrep{SIG}
     _sig::Val{SIG}
     config::C
     tape::T
+    prep_contexts::PC
 end
 
 function DI.prepare_jacobian_nokwarg(
@@ -145,10 +146,10 @@ function DI.prepare_jacobian_nokwarg(
     _sig = DI.signature(f!, y, backend, x; strict)
     if compile
         tape = ReverseDiff.compile(JacobianTape(f!, y, x))
-        return ReverseDiffTwoArgJacobianPrep(_sig, nothing, tape)
+        return ReverseDiffTwoArgJacobianPrep(_sig, nothing, tape, nothing)
     else
         config = JacobianConfig(y, x)
-        return ReverseDiffTwoArgJacobianPrep(_sig, config, nothing)
+        return ReverseDiffTwoArgJacobianPrep(_sig, config, nothing, nothing)
     end
 end
 
@@ -210,7 +211,8 @@ function DI.prepare_jacobian_nokwarg(
     ) where {C}
     _sig = DI.signature(f!, y, backend, x, contexts...; strict)
     config = JacobianConfig(y, x)
-    return ReverseDiffTwoArgJacobianPrep(_sig, config, nothing)
+    prep_contexts = translate_toprep(eltype(config.input), contexts)
+    return ReverseDiffTwoArgJacobianPrep(_sig, config, nothing, prep_contexts)
 end
 
 function DI.value_and_jacobian(
@@ -222,7 +224,7 @@ function DI.value_and_jacobian(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f!, y, prep, backend, x, contexts...)
-    fc! = DI.fix_tail(f!, map(DI.unwrap, contexts)...)
+    fc! = DI.fix_tail(f!, prepared_contexts(prep.prep_contexts, contexts)...)
     jac = similar(y, length(y), length(x))
     result = MutableDiffResult(y, (jac,))
     result = jacobian!(result, fc!, y, x, prep.config)
@@ -239,7 +241,7 @@ function DI.value_and_jacobian!(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f!, y, prep, backend, x, contexts...)
-    fc! = DI.fix_tail(f!, map(DI.unwrap, contexts)...)
+    fc! = DI.fix_tail(f!, prepared_contexts(prep.prep_contexts, contexts)...)
     result = MutableDiffResult(y, (jac,))
     result = jacobian!(result, fc!, y, x, prep.config)
     return DiffResults.value(result), DiffResults.derivative(result)
@@ -254,7 +256,7 @@ function DI.jacobian(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f!, y, prep, backend, x, contexts...)
-    fc! = DI.fix_tail(f!, map(DI.unwrap, contexts)...)
+    fc! = DI.fix_tail(f!, prepared_contexts(prep.prep_contexts, contexts)...)
     jac = jacobian(fc!, y, x, prep.config)
     return jac
 end
@@ -269,7 +271,7 @@ function DI.jacobian!(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f!, y, prep, backend, x, contexts...)
-    fc! = DI.fix_tail(f!, map(DI.unwrap, contexts)...)
+    fc! = DI.fix_tail(f!, prepared_contexts(prep.prep_contexts, contexts)...)
     jac = jacobian!(jac, fc!, y, x, prep.config)
     return jac
 end

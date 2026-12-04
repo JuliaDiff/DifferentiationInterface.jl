@@ -16,7 +16,7 @@ function DI.value_and_pullback(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f, prep, backend, x, ty, contexts...)
-    fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
+    fc = DI.fix_tail(f, contexts_for_input(contexts, x)...)
     y = fc(x)
     dotclosure(z, dy) = dot(fc(z), dy)
     tx = map(ty) do dy
@@ -39,7 +39,7 @@ function DI.value_and_pullback!(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f, prep, backend, x, ty, contexts...)
-    fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
+    fc = DI.fix_tail(f, contexts_for_input(contexts, x)...)
     y = fc(x)
     dotclosure(z, dy) = dot(fc(z), dy)
     for b in eachindex(tx, ty)
@@ -73,10 +73,11 @@ end
 
 ### Without contexts
 
-struct ReverseDiffGradientPrep{SIG, C, T} <: DI.GradientPrep{SIG}
+struct ReverseDiffGradientPrep{SIG, C, T, PC} <: DI.GradientPrep{SIG}
     _sig::Val{SIG}
     config::C
     tape::T
+    prep_contexts::PC
 end
 
 function DI.prepare_gradient_nokwarg(
@@ -85,10 +86,10 @@ function DI.prepare_gradient_nokwarg(
     _sig = DI.signature(f, backend, x; strict)
     if compile
         tape = ReverseDiff.compile(GradientTape(f, x))
-        return ReverseDiffGradientPrep(_sig, nothing, tape)
+        return ReverseDiffGradientPrep(_sig, nothing, tape, nothing)
     else
         config = GradientConfig(x)
-        return ReverseDiffGradientPrep(_sig, config, nothing)
+        return ReverseDiffGradientPrep(_sig, config, nothing, nothing)
     end
 end
 
@@ -148,7 +149,8 @@ function DI.prepare_gradient_nokwarg(
     ) where {C}
     _sig = DI.signature(f, backend, x, contexts...; strict)
     config = GradientConfig(x)
-    return ReverseDiffGradientPrep(_sig, config, nothing)
+    prep_contexts = translate_toprep(eltype(config.input), contexts)
+    return ReverseDiffGradientPrep(_sig, config, nothing, prep_contexts)
 end
 
 function DI.value_and_gradient!(
@@ -160,7 +162,7 @@ function DI.value_and_gradient!(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f, prep, backend, x, contexts...)
-    fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
+    fc = DI.fix_tail(f, prepared_contexts(prep.prep_contexts, contexts)...)
     result = MutableDiffResult(zero(eltype(x)), (grad,))  # ReverseDiff#251
     result = gradient!(result, fc, x, prep.config)
     return DR.value(result), grad  # ReverseDiff#269
@@ -174,7 +176,7 @@ function DI.value_and_gradient(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f, prep, backend, x, contexts...)
-    fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
+    fc = DI.fix_tail(f, prepared_contexts(prep.prep_contexts, contexts)...)
     # GradientResult tries to mutate an SArray
     result = MutableDiffResult(zero(eltype(x)), (similar(x),))
     result = gradient!(result, fc, x, prep.config)
@@ -190,7 +192,7 @@ function DI.gradient!(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f, prep, backend, x, contexts...)
-    fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
+    fc = DI.fix_tail(f, prepared_contexts(prep.prep_contexts, contexts)...)
     return gradient!(grad, fc, x, prep.config)
 end
 
@@ -202,7 +204,7 @@ function DI.gradient(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f, prep, backend, x, contexts...)
-    fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
+    fc = DI.fix_tail(f, prepared_contexts(prep.prep_contexts, contexts)...)
     return gradient(fc, x, prep.config)
 end
 
@@ -210,10 +212,11 @@ end
 
 ### Without contexts
 
-struct ReverseDiffOneArgJacobianPrep{SIG, C, T} <: DI.JacobianPrep{SIG}
+struct ReverseDiffOneArgJacobianPrep{SIG, C, T, PC} <: DI.JacobianPrep{SIG}
     _sig::Val{SIG}
     config::C
     tape::T
+    prep_contexts::PC
 end
 
 function DI.prepare_jacobian_nokwarg(
@@ -222,10 +225,10 @@ function DI.prepare_jacobian_nokwarg(
     _sig = DI.signature(f, backend, x; strict)
     if compile
         tape = ReverseDiff.compile(JacobianTape(f, x))
-        return ReverseDiffOneArgJacobianPrep(_sig, nothing, tape)
+        return ReverseDiffOneArgJacobianPrep(_sig, nothing, tape, nothing)
     else
         config = JacobianConfig(x)
-        return ReverseDiffOneArgJacobianPrep(_sig, config, nothing)
+        return ReverseDiffOneArgJacobianPrep(_sig, config, nothing, nothing)
     end
 end
 
@@ -285,7 +288,8 @@ function DI.prepare_jacobian_nokwarg(
     ) where {C}
     _sig = DI.signature(f, backend, x, contexts...; strict)
     config = JacobianConfig(x)
-    return ReverseDiffOneArgJacobianPrep(_sig, config, nothing)
+    prep_contexts = translate_toprep(eltype(config.input), contexts)
+    return ReverseDiffOneArgJacobianPrep(_sig, config, nothing, prep_contexts)
 end
 
 function DI.value_and_jacobian!(
@@ -297,7 +301,7 @@ function DI.value_and_jacobian!(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f, prep, backend, x, contexts...)
-    fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
+    fc = DI.fix_tail(f, prepared_contexts(prep.prep_contexts, contexts)...)
     y = fc(x)
     result = DiffResult(y, (jac,))
     result = jacobian!(result, fc, x, prep.config)
@@ -314,7 +318,7 @@ function DI.value_and_jacobian(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f, prep, backend, x, contexts...)
-    fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
+    fc = DI.fix_tail(f, prepared_contexts(prep.prep_contexts, contexts)...)
     return fc(x), jacobian(fc, x, prep.config)
 end
 
@@ -327,7 +331,7 @@ function DI.jacobian!(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f, prep, backend, x, contexts...)
-    fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
+    fc = DI.fix_tail(f, prepared_contexts(prep.prep_contexts, contexts)...)
     return jacobian!(jac, fc, x, prep.config)
 end
 
@@ -339,7 +343,7 @@ function DI.jacobian(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f, prep, backend, x, contexts...)
-    fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
+    fc = DI.fix_tail(f, prepared_contexts(prep.prep_contexts, contexts)...)
     return jacobian(fc, x, prep.config)
 end
 
@@ -347,11 +351,12 @@ end
 
 ### Without contexts
 
-struct ReverseDiffHessianPrep{SIG, G <: ReverseDiffGradientPrep, HC, HT} <: DI.HessianPrep{SIG}
+struct ReverseDiffHessianPrep{SIG, G <: ReverseDiffGradientPrep, HC, HT, PC} <: DI.HessianPrep{SIG}
     _sig::Val{SIG}
     gradient_prep::G
     hessian_config::HC
     hessian_tape::HT
+    prep_contexts::PC
 end
 
 function DI.prepare_hessian_nokwarg(
@@ -361,10 +366,12 @@ function DI.prepare_hessian_nokwarg(
     gradient_prep = DI.prepare_gradient_nokwarg(strict, f, backend, x)
     if compile
         hessian_tape = ReverseDiff.compile(HessianTape(f, x))
-        return ReverseDiffHessianPrep(_sig, gradient_prep, nothing, hessian_tape)
+        return ReverseDiffHessianPrep(_sig, gradient_prep, nothing, hessian_tape, nothing)
     else
         hessian_config = HessianConfig(x)
-        return ReverseDiffHessianPrep(_sig, gradient_prep, hessian_config, nothing)
+        return ReverseDiffHessianPrep(
+            _sig, gradient_prep, hessian_config, nothing, nothing
+        )
     end
 end
 
@@ -418,7 +425,12 @@ function DI.prepare_hessian_nokwarg(
     _sig = DI.signature(f, backend, x, contexts...; strict)
     gradient_prep = DI.prepare_gradient_nokwarg(strict, f, backend, x, contexts...)
     hessian_config = HessianConfig(x)
-    return ReverseDiffHessianPrep(_sig, gradient_prep, hessian_config, nothing)
+    prep_contexts = translate_toprep(
+        eltype(hessian_config.gradient_config.input), contexts
+    )
+    return ReverseDiffHessianPrep(
+        _sig, gradient_prep, hessian_config, nothing, prep_contexts
+    )
 end
 
 function DI.hessian!(
@@ -430,7 +442,7 @@ function DI.hessian!(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f, prep, backend, x, contexts...)
-    fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
+    fc = DI.fix_tail(f, prepared_contexts(prep.prep_contexts, contexts)...)
     return hessian!(hess, fc, x, prep.hessian_config)
 end
 
@@ -442,7 +454,7 @@ function DI.hessian(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f, prep, backend, x, contexts...)
-    fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
+    fc = DI.fix_tail(f, prepared_contexts(prep.prep_contexts, contexts)...)
     return hessian(fc, x, prep.hessian_config)
 end
 
@@ -456,7 +468,7 @@ function DI.value_gradient_and_hessian!(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f, prep, backend, x, contexts...)
-    y = f(x, map(DI.unwrap, contexts)...)
+    y = f(x, prepared_contexts(prep.prep_contexts, contexts)...)
     DI.gradient!(f, grad, prep.gradient_prep, backend, x, contexts...)
     DI.hessian!(f, hess, prep, backend, x, contexts...)
     return y, grad, hess
@@ -470,7 +482,7 @@ function DI.value_gradient_and_hessian(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f, prep, backend, x, contexts...)
-    y = f(x, map(DI.unwrap, contexts)...)
+    y = f(x, prepared_contexts(prep.prep_contexts, contexts)...)
     grad = DI.gradient(f, prep.gradient_prep, backend, x, contexts...)
     hess = DI.hessian(f, prep, backend, x, contexts...)
     return y, grad, hess
