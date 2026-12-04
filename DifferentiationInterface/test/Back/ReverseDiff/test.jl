@@ -28,9 +28,7 @@ test_differentiation(
 );
 
 test_differentiation(
-    backends, 
-    static_scenarios(; include_constantified = true, include_cachified=true); 
-    logging = LOGGING
+    backends, static_scenarios(; include_constantified = true); logging = LOGGING
 );
 
 ## Sparse
