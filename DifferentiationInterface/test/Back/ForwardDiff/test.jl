@@ -25,6 +25,7 @@ backends = [
 for backend in backends
     @test check_available(backend)
     @test check_inplace(backend)
+    test_counterparts(backend)
 end
 
 @testset "Dense" begin
@@ -125,5 +126,3 @@ end
     @test DI.overloaded_input_type(prepare_jacobian(copy, backend, [1.0])) ==
         Vector{ForwardDiff.Dual{ForwardDiff.Tag{typeof(copy), Float64}, Float64, 1}}
 end;
-
-include("benchmark.jl")

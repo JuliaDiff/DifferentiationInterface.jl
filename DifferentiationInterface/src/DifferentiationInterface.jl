@@ -33,7 +33,8 @@ using ADTypes:
     AutoReverseDiff,
     AutoSymbolics,
     AutoTracker,
-    AutoZygote
+    AutoZygote,
+    AutoHyperHessians
 using LinearAlgebra: dot
 
 include("compat.jl")
@@ -48,6 +49,7 @@ include("utils/traits.jl")
 include("utils/basis.jl")
 include("utils/batchsize.jl")
 include("utils/check.jl")
+include("utils/counterparts.jl")
 include("utils/errors.jl")
 include("utils/linalg.jl")
 include("utils/sparse.jl")
@@ -90,7 +92,8 @@ export jacobian!, jacobian
 
 export second_derivative!, second_derivative
 export value_derivative_and_second_derivative, value_derivative_and_second_derivative!
-export hvp!, hvp, gradient_and_hvp, gradient_and_hvp!
+export hvp!, hvp, value_gradient_and_hvp, value_gradient_and_hvp!
+export gradient_and_hvp, gradient_and_hvp!
 export hessian!, hessian
 export value_gradient_and_hessian, value_gradient_and_hessian!
 
@@ -122,6 +125,7 @@ export AutoReverseDiff
 export AutoSymbolics
 export AutoTracker
 export AutoZygote
+export AutoHyperHessians
 
 export AutoSparse
 
@@ -130,6 +134,7 @@ export AutoSparse
 @public inner, outer
 @public AutoForwardFromPrimitive, AutoReverseFromPrimitive
 @public Prep
+@public forward_counterpart, reverse_counterpart
 
 include("init.jl")
 

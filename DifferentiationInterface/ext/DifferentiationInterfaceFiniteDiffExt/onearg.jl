@@ -1,11 +1,13 @@
 ## Pushforward
 
-struct FiniteDiffOneArgPushforwardPrep{SIG, C, R, A, D} <: DI.PushforwardPrep{SIG}
+struct FiniteDiffOneArgPushforwardPrep{SIG, C, R, A, D, SP, V} <: DI.PushforwardPrep{SIG}
     _sig::Val{SIG}
     cache::C
     relstep::R
     absstep::A
     dir::D
+    same_point::Val{SP}
+    f_in::V
 end
 
 function DI.prepare_pushforward_nokwarg(
@@ -17,7 +19,7 @@ function DI.prepare_pushforward_nokwarg(
     cache = if x isa Number || y isa Number
         nothing
     else
-        JVPCache(similar(x), y, fdtype(backend))
+        JVPCache(copy(x), y, fdtype(backend))
     end
     relstep = if isnothing(backend.relstep)
         default_relstep(fdtype(backend), eltype(x))
@@ -30,7 +32,31 @@ function DI.prepare_pushforward_nokwarg(
         backend.absstep
     end
     dir = backend.dir
-    return FiniteDiffOneArgPushforwardPrep(_sig, cache, relstep, absstep, dir)
+    return FiniteDiffOneArgPushforwardPrep(
+        _sig,
+        cache,
+        relstep,
+        absstep,
+        dir,
+        Val(false),
+        nothing
+    )
+end
+
+function DI.prepare_pushforward_same_point(
+        f,
+        prep::FiniteDiffOneArgPushforwardPrep{SIG, <:JVPCache},
+        backend::AutoFiniteDiff,
+        x,
+        tx::NTuple,
+        contexts::Vararg{DI.Context, C}
+    ) where {SIG, C}
+    DI.check_prep(f, prep, backend, x, tx, contexts...)
+    # store the value f(x) since it will not change
+    f_in = f(x, map(DI.unwrap, contexts)...)
+    return FiniteDiffOneArgPushforwardPrep(
+        prep._sig, prep.cache, prep.relstep, prep.absstep, prep.dir, Val(true), f_in
+    )
 end
 
 function DI.pushforward(
@@ -90,8 +116,14 @@ function DI.pushforward(
     DI.check_prep(f, prep, backend, x, tx, contexts...)
     (; relstep, absstep, dir) = prep
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    ty = map(tx) do dx
-        finite_difference_jvp(fc, x, dx, prep.cache; relstep, absstep, dir)
+    ty = if prep.same_point isa Val{true}
+        map(tx) do dx
+            finite_difference_jvp(fc, x, dx, prep.cache, prep.f_in; relstep, absstep, dir)
+        end
+    else
+        map(tx) do dx
+            finite_difference_jvp(fc, x, dx, prep.cache; relstep, absstep, dir)
+        end
     end
     return ty
 end
@@ -107,7 +139,11 @@ function DI.value_and_pushforward(
     DI.check_prep(f, prep, backend, x, tx, contexts...)
     (; relstep, absstep, dir) = prep
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    y = fc(x)
+    y = if prep.same_point isa Val{true}
+        copy(prep.f_in)
+    else
+        fc(x)
+    end
     ty = map(tx) do dx
         finite_difference_jvp(fc, x, dx, prep.cache, y; relstep, absstep, dir)
     end
@@ -133,7 +169,7 @@ function DI.prepare_derivative_nokwarg(
     cache = if y isa Number
         nothing
     elseif y isa AbstractArray
-        df = similar(y)
+        df = copy(y)
         cache = GradientCache(df, x, fdtype(backend), eltype(y), FUNCTION_NOT_INPLACE)
     end
     relstep = if isnothing(backend.relstep)
@@ -347,9 +383,9 @@ function DI.prepare_jacobian_nokwarg(
     _sig = DI.signature(f, backend, x, contexts...; strict)
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
     y = fc(x)
-    x1 = similar(x)
-    fx = similar(y)
-    fx1 = similar(y)
+    x1 = copy(x)
+    fx = copy(y)
+    fx1 = copy(y)
     cache = JacobianCache(x1, fx, fx1, fdjtype(backend))
     relstep = if isnothing(backend.relstep)
         default_relstep(fdjtype(backend), eltype(x))
