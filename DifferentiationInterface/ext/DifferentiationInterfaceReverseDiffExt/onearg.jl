@@ -17,8 +17,9 @@ function DI.value_and_pullback(
     ) where {C}
     DI.check_prep(f, prep, backend, x, ty, contexts...)
     fc = DI.fix_tail(f, contexts_for_input(contexts, x)...)
-    y = fc(x)
-    dotclosure(z, dy) = dot(fc(z), dy)
+    fc_primal = DI.fix_tail(f, map(DI.unwrap, contexts)...)
+    y = fc_primal(x)
+    dotclosure(z, dy) = dot(fc(z), pullback_cotangent(contexts, dy))
     tx = map(ty) do dy
         if y isa Number
             dy .* gradient(fc, x)
@@ -40,8 +41,9 @@ function DI.value_and_pullback!(
     ) where {C}
     DI.check_prep(f, prep, backend, x, ty, contexts...)
     fc = DI.fix_tail(f, contexts_for_input(contexts, x)...)
-    y = fc(x)
-    dotclosure(z, dy) = dot(fc(z), dy)
+    fc_primal = DI.fix_tail(f, map(DI.unwrap, contexts)...)
+    y = fc_primal(x)
+    dotclosure(z, dy) = dot(fc(z), pullback_cotangent(contexts, dy))
     for b in eachindex(tx, ty)
         dx, dy = tx[b], ty[b]
         if y isa Number
@@ -468,7 +470,7 @@ function DI.value_gradient_and_hessian!(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f, prep, backend, x, contexts...)
-    y = f(x, prepared_contexts(prep.prep_contexts, contexts)...)
+    y = f(x, map(DI.unwrap, contexts)...)
     DI.gradient!(f, grad, prep.gradient_prep, backend, x, contexts...)
     DI.hessian!(f, hess, prep, backend, x, contexts...)
     return y, grad, hess
@@ -482,7 +484,7 @@ function DI.value_gradient_and_hessian(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f, prep, backend, x, contexts...)
-    y = f(x, prepared_contexts(prep.prep_contexts, contexts)...)
+    y = f(x, map(DI.unwrap, contexts)...)
     grad = DI.gradient(f, prep.gradient_prep, backend, x, contexts...)
     hess = DI.hessian(f, prep, backend, x, contexts...)
     return y, grad, hess

@@ -26,15 +26,16 @@ function DI.value_and_pullback(
     ) where {C}
     DI.check_prep(f!, y, prep, backend, x, ty, contexts...)
     fc! = DI.fix_tail(f!, contexts_for_input(contexts, x)...)
+    fc_primal! = DI.fix_tail(f!, map(DI.unwrap, contexts)...)
     function dotclosure(x, dy)
         y_copy = similar(y, eltype(x))
         fc!(y_copy, x)
-        return dot(y_copy, dy)
+        return dot(y_copy, pullback_cotangent(contexts, dy))
     end
     tx = map(ty) do dy
         gradient(Fix2(dotclosure, dy), x)
     end
-    fc!(y, x)
+    fc_primal!(y, x)
     return y, tx
 end
 
@@ -50,16 +51,17 @@ function DI.value_and_pullback!(
     ) where {C}
     DI.check_prep(f!, y, prep, backend, x, ty, contexts...)
     fc! = DI.fix_tail(f!, contexts_for_input(contexts, x)...)
+    fc_primal! = DI.fix_tail(f!, map(DI.unwrap, contexts)...)
     function dotclosure(x, dy)
         y_copy = similar(y, eltype(x))
         fc!(y_copy, x)
-        return dot(y_copy, dy)
+        return dot(y_copy, pullback_cotangent(contexts, dy))
     end
     for b in eachindex(tx, ty)
         dx, dy = tx[b], ty[b]
         gradient!(dx, Fix2(dotclosure, dy), x)
     end
-    fc!(y, x)
+    fc_primal!(y, x)
     return y, tx
 end
 
@@ -77,7 +79,7 @@ function DI.pullback(
     function dotclosure(x, dy)
         y_copy = similar(y, eltype(x))
         fc!(y_copy, x)
-        return dot(y_copy, dy)
+        return dot(y_copy, pullback_cotangent(contexts, dy))
     end
     tx = map(ty) do dy
         gradient(Fix2(dotclosure, dy), x)
@@ -100,7 +102,7 @@ function DI.pullback!(
     function dotclosure(x, dy)
         y_copy = similar(y, eltype(x))
         fc!(y_copy, x)
-        return dot(y_copy, dy)
+        return dot(y_copy, pullback_cotangent(contexts, dy))
     end
     for b in eachindex(tx, ty)
         dx, dy = tx[b], ty[b]

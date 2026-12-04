@@ -34,10 +34,23 @@ function contexts_for_input(contexts::NTuple{C, DI.Context}, x) where {C}
         c -> c isa DI.Cache && cache_adaptable(DI.unwrap(c)), contexts
     )
     if needs_adaptation
-        config = GradientConfig(x)
-        prep_contexts = translate_toprep(eltype(config.input), contexts)
+        T = if eltype(x) <: ReverseDiff.TrackedReal
+            eltype(x)
+        else
+            eltype(GradientConfig(x).input)
+        end
+        prep_contexts = translate_toprep(T, contexts)
         return prepared_contexts(prep_contexts, contexts)
     else
         return map(DI.unwrap, contexts)
+    end
+end
+
+function pullback_cotangent(contexts::NTuple{C, DI.Context}, dy) where {C}
+    has_cache = any(c -> c isa DI.Cache && cache_adaptable(DI.unwrap(c)), contexts)
+    if has_cache && !ReverseDiff.istracked(dy)
+        return ReverseDiff.track(dy)
+    else
+        return dy
     end
 end
