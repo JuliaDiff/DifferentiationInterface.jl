@@ -75,7 +75,7 @@ Moreover, each context type is supported by a specific subset of backends:
 | `AutoMooncake`             | ✅                  | ✅               |
 | `AutoMooncakeForward`      | ✅                  | ✅               |
 | `AutoPolyesterForwardDiff` | ✅                  | ✅               |
-| `AutoReverseDiff`          | ✅                  | ❌               |
+| `AutoReverseDiff`          | ✅                  | ✅               |
 | `AutoSymbolics`            | ✅                  | ✅               |
 | `AutoTracker`              | ✅                  | ❌               |
 | `AutoZygote`               | ✅                  | 🔀               |
