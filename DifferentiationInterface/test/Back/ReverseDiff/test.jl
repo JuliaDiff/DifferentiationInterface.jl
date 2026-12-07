@@ -23,8 +23,8 @@ end
 
 test_differentiation(
     vcat(backends, second_order_backends),
-    default_scenarios(; 
-        include_constantified = true, 
+    default_scenarios(;
+        include_constantified = true,
         include_cachified = true,
         use_tuples = true
     );
