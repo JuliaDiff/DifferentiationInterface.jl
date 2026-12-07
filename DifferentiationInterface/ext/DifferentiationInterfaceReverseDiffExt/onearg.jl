@@ -73,14 +73,14 @@ end
 
 ## Gradient
 
-### Without contexts
-
 struct ReverseDiffGradientPrep{SIG, C, T, PC} <: DI.GradientPrep{SIG}
     _sig::Val{SIG}
     config::C
     tape::T
     prep_contexts::PC
 end
+
+### Without contexts
 
 function DI.prepare_gradient_nokwarg(
         strict::Val, f, backend::AutoReverseDiff{compile}, x
@@ -212,14 +212,14 @@ end
 
 ## Jacobian
 
-### Without contexts
-
 struct ReverseDiffOneArgJacobianPrep{SIG, C, T, PC} <: DI.JacobianPrep{SIG}
     _sig::Val{SIG}
     config::C
     tape::T
     prep_contexts::PC
 end
+
+### Without contexts
 
 function DI.prepare_jacobian_nokwarg(
         strict::Val, f, backend::AutoReverseDiff{compile}, x
@@ -351,8 +351,6 @@ end
 
 ## Hessian
 
-### Without contexts
-
 struct ReverseDiffHessianPrep{SIG, G <: ReverseDiffGradientPrep, HC, HT, PC} <: DI.HessianPrep{SIG}
     _sig::Val{SIG}
     gradient_prep::G
@@ -360,6 +358,8 @@ struct ReverseDiffHessianPrep{SIG, G <: ReverseDiffGradientPrep, HC, HT, PC} <: 
     hessian_tape::HT
     prep_contexts::PC
 end
+
+### Without contexts
 
 function DI.prepare_hessian_nokwarg(
         strict::Val, f, backend::AutoReverseDiff{compile}, x

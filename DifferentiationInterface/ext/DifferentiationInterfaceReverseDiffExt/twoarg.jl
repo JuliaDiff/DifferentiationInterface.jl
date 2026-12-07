@@ -133,14 +133,14 @@ end
 
 ## Jacobian
 
-### Without contexts
-
 struct ReverseDiffTwoArgJacobianPrep{SIG, C, T, PC} <: DI.JacobianPrep{SIG}
     _sig::Val{SIG}
     config::C
     tape::T
     prep_contexts::PC
 end
+
+### Without contexts
 
 function DI.prepare_jacobian_nokwarg(
         strict::Val, f!, y, backend::AutoReverseDiff{compile}, x
