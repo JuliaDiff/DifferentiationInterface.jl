@@ -26,7 +26,7 @@ test_differentiation(
     default_scenarios(; 
         include_constantified = true, 
         include_cachified = true,
-        use_tuples = false
+        use_tuples = true
     );
     logging = LOGGING,
 );
