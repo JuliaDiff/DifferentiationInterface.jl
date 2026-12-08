@@ -226,7 +226,7 @@ function DI.value_and_jacobian(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f!, y, prep, backend, x, contexts...)
-    fc! = DI.fix_tail(f!, prepared_contexts(prep.prep_contexts, contexts)...)
+    fc! = DI.fix_tail(f!, translate_prepared(contexts, prep.prep_contexts)...)
     jac = similar(y, length(y), length(x))
     result = MutableDiffResult(y, (jac,))
     result = jacobian!(result, fc!, y, x, prep.config)
@@ -243,7 +243,7 @@ function DI.value_and_jacobian!(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f!, y, prep, backend, x, contexts...)
-    fc! = DI.fix_tail(f!, prepared_contexts(prep.prep_contexts, contexts)...)
+    fc! = DI.fix_tail(f!, translate_prepared(contexts, prep.prep_contexts)...)
     result = MutableDiffResult(y, (jac,))
     result = jacobian!(result, fc!, y, x, prep.config)
     return DiffResults.value(result), DiffResults.derivative(result)
@@ -258,7 +258,7 @@ function DI.jacobian(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f!, y, prep, backend, x, contexts...)
-    fc! = DI.fix_tail(f!, prepared_contexts(prep.prep_contexts, contexts)...)
+    fc! = DI.fix_tail(f!, translate_prepared(contexts, prep.prep_contexts)...)
     jac = jacobian(fc!, y, x, prep.config)
     return jac
 end
@@ -273,7 +273,7 @@ function DI.jacobian!(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f!, y, prep, backend, x, contexts...)
-    fc! = DI.fix_tail(f!, prepared_contexts(prep.prep_contexts, contexts)...)
+    fc! = DI.fix_tail(f!, translate_prepared(contexts, prep.prep_contexts)...)
     jac = jacobian!(jac, fc!, y, x, prep.config)
     return jac
 end

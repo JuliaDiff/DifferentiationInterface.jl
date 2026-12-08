@@ -164,7 +164,7 @@ function DI.value_and_gradient!(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f, prep, backend, x, contexts...)
-    fc = DI.fix_tail(f, prepared_contexts(prep.prep_contexts, contexts)...)
+    fc = DI.fix_tail(f, translate_prepared(contexts, prep.prep_contexts)...)
     result = MutableDiffResult(zero(eltype(x)), (grad,))  # ReverseDiff#251
     result = gradient!(result, fc, x, prep.config)
     return DR.value(result), grad  # ReverseDiff#269
@@ -178,7 +178,7 @@ function DI.value_and_gradient(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f, prep, backend, x, contexts...)
-    fc = DI.fix_tail(f, prepared_contexts(prep.prep_contexts, contexts)...)
+    fc = DI.fix_tail(f, translate_prepared(contexts, prep.prep_contexts)...)
     # GradientResult tries to mutate an SArray
     result = MutableDiffResult(zero(eltype(x)), (similar(x),))
     result = gradient!(result, fc, x, prep.config)
@@ -194,7 +194,7 @@ function DI.gradient!(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f, prep, backend, x, contexts...)
-    fc = DI.fix_tail(f, prepared_contexts(prep.prep_contexts, contexts)...)
+    fc = DI.fix_tail(f, translate_prepared(contexts, prep.prep_contexts)...)
     return gradient!(grad, fc, x, prep.config)
 end
 
@@ -206,7 +206,7 @@ function DI.gradient(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f, prep, backend, x, contexts...)
-    fc = DI.fix_tail(f, prepared_contexts(prep.prep_contexts, contexts)...)
+    fc = DI.fix_tail(f, translate_prepared(contexts, prep.prep_contexts)...)
     return gradient(fc, x, prep.config)
 end
 
@@ -303,7 +303,7 @@ function DI.value_and_jacobian!(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f, prep, backend, x, contexts...)
-    fc = DI.fix_tail(f, prepared_contexts(prep.prep_contexts, contexts)...)
+    fc = DI.fix_tail(f, translate_prepared(contexts, prep.prep_contexts)...)
     y = fc(x)
     result = DiffResult(y, (jac,))
     result = jacobian!(result, fc, x, prep.config)
@@ -320,7 +320,7 @@ function DI.value_and_jacobian(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f, prep, backend, x, contexts...)
-    fc = DI.fix_tail(f, prepared_contexts(prep.prep_contexts, contexts)...)
+    fc = DI.fix_tail(f, translate_prepared(contexts, prep.prep_contexts)...)
     return fc(x), jacobian(fc, x, prep.config)
 end
 
@@ -333,7 +333,7 @@ function DI.jacobian!(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f, prep, backend, x, contexts...)
-    fc = DI.fix_tail(f, prepared_contexts(prep.prep_contexts, contexts)...)
+    fc = DI.fix_tail(f, translate_prepared(contexts, prep.prep_contexts)...)
     return jacobian!(jac, fc, x, prep.config)
 end
 
@@ -345,7 +345,7 @@ function DI.jacobian(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f, prep, backend, x, contexts...)
-    fc = DI.fix_tail(f, prepared_contexts(prep.prep_contexts, contexts)...)
+    fc = DI.fix_tail(f, translate_prepared(contexts, prep.prep_contexts)...)
     return jacobian(fc, x, prep.config)
 end
 
@@ -444,7 +444,7 @@ function DI.hessian!(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f, prep, backend, x, contexts...)
-    fc = DI.fix_tail(f, prepared_contexts(prep.prep_contexts, contexts)...)
+    fc = DI.fix_tail(f, translate_prepared(contexts, prep.prep_contexts)...)
     return hessian!(hess, fc, x, prep.hessian_config)
 end
 
@@ -456,7 +456,7 @@ function DI.hessian(
         contexts::Vararg{DI.Context, C},
     ) where {C}
     DI.check_prep(f, prep, backend, x, contexts...)
-    fc = DI.fix_tail(f, prepared_contexts(prep.prep_contexts, contexts)...)
+    fc = DI.fix_tail(f, translate_prepared(contexts, prep.prep_contexts)...)
     return hessian(fc, x, prep.hessian_config)
 end
 

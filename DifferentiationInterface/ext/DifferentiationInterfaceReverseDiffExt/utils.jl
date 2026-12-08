@@ -5,26 +5,27 @@ DI.overloaded_input_type(prep::ReverseDiffGradientPrep) = typeof(prep.config.inp
 DI.overloaded_input_type(prep::ReverseDiffOneArgJacobianPrep) = typeof(prep.config.input)
 DI.overloaded_input_type(prep::ReverseDiffTwoArgJacobianPrep) = typeof(prep.config.input)
 
-cache_adaptable(::AbstractArray) = true
-cache_adaptable(x::Union{Tuple, NamedTuple}) = all(cache_adaptable, x)
-cache_adaptable(::Any) = false
 
-function translate_toprep(::Type{T}, contexts::NTuple{C, DI.Context}) where {T, C}
-    return map(contexts) do c
-        if c isa DI.Cache && cache_adaptable(DI.unwrap(c))
-            DI.adapt_eltype(c, T)
-        else
-            nothing
-        end
-    end
+_toprep(::Type{T}, c::DI.Cache) where {T} = DI.recursive_similar(DI.unwrap(c), T)
+_toprep(::Type, ::DI.Context) = nothing
+
+function translate_toprep(
+        ::Type{T}, contexts::NTuple{C, DI.Context}
+    ) where {T, C}
+    return map(c -> _toprep(T, c), contexts)
 end
 
 function translate_prepared(
         contexts::NTuple{C, DI.Context}, prep_contexts::NTuple{C, Any}
     ) where {C}
-    return map(contexts, prep_contexts) do c, pc
-        isnothing(pc) ? DI.unwrap(c) : DI.unwrap(pc)
-    end
+    return map((c, pc) -> c isa DI.Cache ? pc : DI.unwrap(c), contexts, prep_contexts)
+end
+
+function contexts_for_input(
+    contexts::NTuple{C, DI.Context}, x
+    ) where {C}
+    T = eltype(x) <: ReverseDiff.TrackedReal ? eltype(x) : eltype(GradientConfig(x).input)
+    return translate_prepared(contexts, translate_toprep(T, contexts))
 end
 
 pullback_dot(x, dy) = dot(x, dy)
@@ -33,21 +34,4 @@ function pullback_dot(
     ) where {V, D, O}
     # record one tape instruction so nested AD cotangents work (e.g. ForwardDiff.Duals):
     return ReverseDiff.record_dot(x, dy, D)
-end
-
-function contexts_for_input(contexts::NTuple{C, DI.Context}, x) where {C}
-    needs_adaptation = any(
-        c -> c isa DI.Cache && cache_adaptable(DI.unwrap(c)), contexts
-    )
-    if needs_adaptation
-        T = if eltype(x) <: ReverseDiff.TrackedReal
-            eltype(x)
-        else
-            eltype(GradientConfig(x).input)
-        end
-        prep_contexts = translate_toprep(T, contexts)
-        return prepared_contexts(prep_contexts, contexts)
-    else
-        return map(DI.unwrap, contexts)
-    end
 end
