@@ -27,8 +27,6 @@ function translate_prepared(
     end
 end
 
-prepared_contexts(cache, contexts) = translate_prepared(contexts, cache)
-
 pullback_dot(x, dy) = dot(x, dy)
 function pullback_dot(
         x::AbstractArray{ReverseDiff.TrackedReal{V, D, O}}, dy
