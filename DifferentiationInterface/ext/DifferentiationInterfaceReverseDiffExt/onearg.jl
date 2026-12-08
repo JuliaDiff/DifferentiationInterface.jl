@@ -7,11 +7,11 @@ struct ReverseDiffPullbackPrep{SIG, C, PC} <: DI.PullbackPrep{SIG}
 end
 
 function DI.prepare_pullback_nokwarg(
-        strict::Val, 
-        f, 
-        backend::AutoReverseDiff, 
-        x, 
-        ty::NTuple, 
+        strict::Val,
+        f,
+        backend::AutoReverseDiff,
+        x,
+        ty::NTuple,
         contexts::Vararg{DI.Context, C}
     ) where {C}
     _sig = DI.signature(f, backend, x, ty, contexts...; strict)
