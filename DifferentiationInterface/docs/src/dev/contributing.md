@@ -73,7 +73,7 @@ Pkg.develop([
     PackageSpec(path="./DifferentiationInterface"),
     PackageSpec(path="./DifferentiationInterfaceTest"),
 ])
-include("./DifferentiationInterface/test/Back/run_backend.jl")
+include("./DifferentiationInterface/test/Back/run_backend.jl");
 ```
 
 Finally, you need to add your backend to the documentation, modifying every page that involves a list of backends (including the `README.md`).
