@@ -30,9 +30,10 @@ end
 prepared_contexts(cache, contexts) = translate_prepared(contexts, cache)
 
 pullback_dot(x, dy) = dot(x, dy)
-function pullback_dot(x::AbstractArray{<:ReverseDiff.TrackedReal}, dy)
+function pullback_dot(
+        x::AbstractArray{ReverseDiff.TrackedReal{V, D, O}}, dy
+    ) where {V, D, O}
     # record one tape instruction so nested AD cotangents work (e.g. ForwardDiff.Duals):
-    D = ReverseDiff.derivtype(eltype(x))
     return ReverseDiff.record_dot(x, dy, D)
 end
 
