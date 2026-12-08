@@ -45,3 +45,12 @@ function contexts_for_input(contexts::NTuple{C, DI.Context}, x) where {C}
         return map(DI.unwrap, contexts)
     end
 end
+
+function pullback_cotangent(contexts::NTuple{C, DI.Context}, dy) where {C}
+    has_cache = any(c -> c isa DI.Cache && cache_adaptable(DI.unwrap(c)), contexts)
+    if has_cache && !ReverseDiff.istracked(dy)
+        return ReverseDiff.track(dy)
+    else
+        return dy
+    end
+end
