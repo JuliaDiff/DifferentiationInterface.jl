@@ -19,7 +19,7 @@ function DI.value_and_pullback(
     fc = DI.fix_tail(f, contexts_for_input(contexts, x)...)
     fc_primal = DI.fix_tail(f, map(DI.unwrap, contexts)...)
     y = fc_primal(x)
-    dotclosure(z, dy) = dot(fc(z), pullback_cotangent(contexts, dy))
+    dotclosure(z, dy) = pullback_dot(fc(z), dy)
     tx = map(ty) do dy
         if y isa Number
             dy .* gradient(fc, x)
@@ -43,7 +43,7 @@ function DI.value_and_pullback!(
     fc = DI.fix_tail(f, contexts_for_input(contexts, x)...)
     fc_primal = DI.fix_tail(f, map(DI.unwrap, contexts)...)
     y = fc_primal(x)
-    dotclosure(z, dy) = dot(fc(z), pullback_cotangent(contexts, dy))
+    dotclosure(z, dy) = pullback_dot(fc(z), dy)
     for b in eachindex(tx, ty)
         dx, dy = tx[b], ty[b]
         if y isa Number

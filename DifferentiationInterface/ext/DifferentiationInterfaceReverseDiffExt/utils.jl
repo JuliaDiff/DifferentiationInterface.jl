@@ -7,7 +7,7 @@ DI.overloaded_input_type(prep::ReverseDiffTwoArgJacobianPrep) = typeof(prep.conf
 
 cache_adaptable(::AbstractArray) = true
 cache_adaptable(x::Union{Tuple, NamedTuple}) = all(cache_adaptable, x)
-cache_adaptable(x) = false
+cache_adaptable(::Any) = false
 
 function translate_toprep(::Type{T}, contexts::NTuple{C, DI.Context}) where {T, C}
     return map(contexts) do c
@@ -29,6 +29,13 @@ end
 
 prepared_contexts(cache, contexts) = translate_prepared(contexts, cache)
 
+pullback_dot(x, dy) = dot(x, dy)
+function pullback_dot(x::AbstractArray{<:ReverseDiff.TrackedReal}, dy)
+    # record one tape instruction so nested AD cotangents work (e.g. ForwardDiff.Duals):
+    D = ReverseDiff.derivtype(eltype(x))
+    return ReverseDiff.record_dot(x, dy, D)
+end
+
 function contexts_for_input(contexts::NTuple{C, DI.Context}, x) where {C}
     needs_adaptation = any(
         c -> c isa DI.Cache && cache_adaptable(DI.unwrap(c)), contexts
@@ -43,14 +50,5 @@ function contexts_for_input(contexts::NTuple{C, DI.Context}, x) where {C}
         return prepared_contexts(prep_contexts, contexts)
     else
         return map(DI.unwrap, contexts)
-    end
-end
-
-function pullback_cotangent(contexts::NTuple{C, DI.Context}, dy) where {C}
-    has_cache = any(c -> c isa DI.Cache && cache_adaptable(DI.unwrap(c)), contexts)
-    if has_cache && !ReverseDiff.istracked(dy)
-        return ReverseDiff.track(dy)
-    else
-        return dy
     end
 end
