@@ -21,13 +21,6 @@ function translate_prepared(
     return map((c, pc) -> c isa DI.Cache ? pc : DI.unwrap(c), contexts, prep_contexts)
 end
 
-function contexts_for_input(
-    contexts::NTuple{C, DI.Context}, x
-    ) where {C}
-    T = eltype(x) <: ReverseDiff.TrackedReal ? eltype(x) : eltype(GradientConfig(x).input)
-    return translate_prepared(contexts, translate_toprep(T, contexts))
-end
-
 pullback_dot(x, dy) = dot(x, dy)
 function pullback_dot(
         x::AbstractArray{ReverseDiff.TrackedReal{V, D, O}}, dy
