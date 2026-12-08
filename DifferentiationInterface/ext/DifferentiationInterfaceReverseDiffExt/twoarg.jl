@@ -30,7 +30,7 @@ function DI.value_and_pullback(
     function dotclosure(x, dy)
         y_copy = similar(y, eltype(x))
         fc!(y_copy, x)
-        return dot(y_copy, pullback_cotangent(contexts, dy))
+        return dot(y_copy, dy)
     end
     tx = map(ty) do dy
         gradient(Fix2(dotclosure, dy), x)
@@ -55,7 +55,7 @@ function DI.value_and_pullback!(
     function dotclosure(x, dy)
         y_copy = similar(y, eltype(x))
         fc!(y_copy, x)
-        return dot(y_copy, pullback_cotangent(contexts, dy))
+        return dot(y_copy, dy)
     end
     for b in eachindex(tx, ty)
         dx, dy = tx[b], ty[b]
@@ -79,7 +79,7 @@ function DI.pullback(
     function dotclosure(x, dy)
         y_copy = similar(y, eltype(x))
         fc!(y_copy, x)
-        return dot(y_copy, pullback_cotangent(contexts, dy))
+        return dot(y_copy, dy)
     end
     tx = map(ty) do dy
         gradient(Fix2(dotclosure, dy), x)
@@ -102,7 +102,7 @@ function DI.pullback!(
     function dotclosure(x, dy)
         y_copy = similar(y, eltype(x))
         fc!(y_copy, x)
-        return dot(y_copy, pullback_cotangent(contexts, dy))
+        return dot(y_copy, dy)
     end
     for b in eachindex(tx, ty)
         dx, dy = tx[b], ty[b]
