@@ -29,10 +29,11 @@ function DI.value_and_pullback(
     DI.check_prep(f!, y, prep, backend, x, ty, contexts...)
     fc! = DI.fix_tail(f!, translate_prepared(contexts, prep.prep_contexts)...)
     fc_primal! = DI.fix_tail(f!, map(DI.unwrap, contexts)...)
+    has_cache = Val(any(c -> c isa DI.Cache, contexts))
     function dotclosure(x, dy)
         y_copy = similar(y, eltype(x))
         fc!(y_copy, x)
-        return pullback_dot(y_copy, dy)
+        return pullback_dot(y_copy, dy, has_cache)
     end
     tx = map(ty) do dy
         gradient(Fix2(dotclosure, dy), x, prep.config)
@@ -54,10 +55,11 @@ function DI.value_and_pullback!(
     DI.check_prep(f!, y, prep, backend, x, ty, contexts...)
     fc! = DI.fix_tail(f!, translate_prepared(contexts, prep.prep_contexts)...)
     fc_primal! = DI.fix_tail(f!, map(DI.unwrap, contexts)...)
+    has_cache = Val(any(c -> c isa DI.Cache, contexts))
     function dotclosure(x, dy)
         y_copy = similar(y, eltype(x))
         fc!(y_copy, x)
-        return pullback_dot(y_copy, dy)
+        return pullback_dot(y_copy, dy, has_cache)
     end
     for b in eachindex(tx, ty)
         dx, dy = tx[b], ty[b]
@@ -78,10 +80,11 @@ function DI.pullback(
     ) where {C}
     DI.check_prep(f!, y, prep, backend, x, ty, contexts...)
     fc! = DI.fix_tail(f!, translate_prepared(contexts, prep.prep_contexts)...)
+    has_cache = Val(any(c -> c isa DI.Cache, contexts))
     function dotclosure(x, dy)
         y_copy = similar(y, eltype(x))
         fc!(y_copy, x)
-        return pullback_dot(y_copy, dy)
+        return pullback_dot(y_copy, dy, has_cache)
     end
     tx = map(ty) do dy
         gradient(Fix2(dotclosure, dy), x, prep.config)
@@ -101,10 +104,11 @@ function DI.pullback!(
     ) where {C}
     DI.check_prep(f!, y, prep, backend, x, ty, contexts...)
     fc! = DI.fix_tail(f!, translate_prepared(contexts, prep.prep_contexts)...)
+    has_cache = Val(any(c -> c isa DI.Cache, contexts))
     function dotclosure(x, dy)
         y_copy = similar(y, eltype(x))
         fc!(y_copy, x)
-        return pullback_dot(y_copy, dy)
+        return pullback_dot(y_copy, dy, has_cache)
     end
     for b in eachindex(tx, ty)
         dx, dy = tx[b], ty[b]
@@ -131,10 +135,11 @@ function DI.value_and_pullback(
     end
     fc! = DI.fix_tail(f!_array, translate_prepared(contexts, prep.prep_contexts)...)
     fc_primal! = DI.fix_tail(f!_array, map(DI.unwrap, contexts)...)
+    has_cache = Val(any(c -> c isa DI.Cache, contexts))
     function dotclosure(_x_array, dy)
         y_copy = similar(y, eltype(_x_array))
         fc!(y_copy, _x_array)
-        return pullback_dot(y_copy, dy)
+        return pullback_dot(y_copy, dy, has_cache)
     end
     tx_array = map(ty) do dy
         gradient(Fix2(dotclosure, dy), x_array, prep.config)

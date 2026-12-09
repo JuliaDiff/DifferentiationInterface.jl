@@ -31,8 +31,9 @@ function DI.value_and_pullback(
     DI.check_prep(f, prep, backend, x, ty, contexts...)
     fc = DI.fix_tail(f, translate_prepared(contexts, prep.prep_contexts)...)
     fc_primal = DI.fix_tail(f, map(DI.unwrap, contexts)...)
+    has_cache = Val(any(c -> c isa DI.Cache, contexts))
     y = fc_primal(x)
-    dotclosure(z, dy) = pullback_dot(fc(z), dy)
+    dotclosure(z, dy) = pullback_dot(fc(z), dy, has_cache)
     tx = map(ty) do dy
         if y isa Number
             dy .* gradient(fc, x, prep.config)
@@ -55,8 +56,9 @@ function DI.value_and_pullback!(
     DI.check_prep(f, prep, backend, x, ty, contexts...)
     fc = DI.fix_tail(f, translate_prepared(contexts, prep.prep_contexts)...)
     fc_primal = DI.fix_tail(f, map(DI.unwrap, contexts)...)
+    has_cache = Val(any(c -> c isa DI.Cache, contexts))
     y = fc_primal(x)
-    dotclosure(z, dy) = pullback_dot(fc(z), dy)
+    dotclosure(z, dy) = pullback_dot(fc(z), dy, has_cache)
     for b in eachindex(tx, ty)
         dx, dy = tx[b], ty[b]
         if y isa Number
@@ -82,8 +84,9 @@ function DI.value_and_pullback(
     f_array(x_array, args...) = f(only(x_array), args...)
     fc = DI.fix_tail(f_array, translate_prepared(contexts, prep.prep_contexts)...)
     fc_primal = DI.fix_tail(f_array, map(DI.unwrap, contexts)...)
+    has_cache = Val(any(c -> c isa DI.Cache, contexts))
     y = fc_primal(x_array)
-    dotclosure(z, dy) = pullback_dot(fc(z), dy)
+    dotclosure(z, dy) = pullback_dot(fc(z), dy, has_cache)
     tx_array = map(ty) do dy
         if y isa Number
             dy .* gradient(fc, x_array, prep.config)
