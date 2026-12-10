@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Avoid run-time dispatch with `AutoForwardDiff` when pushing forward more than 31 tangents at once, which was slow on CPU and failed on GPU ([#1102](https://github.com/JuliaDiff/DifferentiationInterface.jl/issues/1102))
 - Speed up `pick_batchsize` when the batch size is only known at run time ([#1076](https://github.com/JuliaDiff/DifferentiationInterface.jl/pull/1076))
 
 ## [0.7.21](https://github.com/JuliaDiff/DifferentiationInterface.jl/compare/DifferentiationInterface-v0.7.20...v0.7.21)
