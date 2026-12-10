@@ -59,22 +59,21 @@ Every other operator can be deduced from these two, but you can gain efficiency 
 ### Tests and docs
 
 Once that is done, you need to add your new backend to the test suite.
-Test files should be gathered in a folder named `SuperDiff` inside [`DifferentiationInterface/test/Back`](https://github.com/JuliaDiff/DifferentiationInterface.jl/tree/main/DifferentiationInterface/test/Back).
+Test files should be gathered in a folder named `SuperDiff` inside [`DifferentiationInterface/test/Back`](https://github.com/JuliaDiff/DifferentiationInterface.jl/tree/main/DifferentiationInterface/test/Back), which contains a `Project.toml` environment and a `test.jl` file.
 They should use [DifferentiationInterfaceTest.jl](https://github.com/JuliaDiff/DifferentiationInterface.jl/tree/main/DifferentiationInterfaceTest) to check correctness against the default scenarios.
 Take inspiration from the tests of other backends to write your own.
 To activate tests in CI, modify the [test workflow](https://github.com/JuliaDiff/DifferentiationInterface.jl/blob/main/.github/workflows/Test.yml) and add your package to the list.
-To run the tests locally, replace the following line in [`DifferentiationInterface/test/runtests.jl`](https://github.com/JuliaDiff/DifferentiationInterface.jl/blob/main/DifferentiationInterface/test/runtests.jl)
+To run the tests locally, execute the following code from the root of the repository:
 
 ```julia
-GROUP = get(ENV, "JULIA_DI_TEST_GROUP", "All")
+using Pkg
+ENV["JULIA_DI_TEST_GROUP"] = "SuperDiff"
+Pkg.activate("./DifferentiationInterface/test/Back/SuperDiff")
+Pkg.develop([
+    PackageSpec(path="./DifferentiationInterface"),
+    PackageSpec(path="./DifferentiationInterfaceTest"),
+])
+include("./DifferentiationInterface/test/Back/run_backend.jl");
 ```
-
-with the much cheaper version
-
-```julia
-GROUP = get(ENV, "JULIA_DI_TEST_GROUP", "Back/SuperDiff")
-```
-
-but don't forget to switch it back before pushing.
 
 Finally, you need to add your backend to the documentation, modifying every page that involves a list of backends (including the `README.md`).
