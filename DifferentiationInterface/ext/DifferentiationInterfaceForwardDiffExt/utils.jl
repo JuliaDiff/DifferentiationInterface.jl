@@ -47,12 +47,46 @@ function make_dual(::Type{T}, x::Number, tx::NTuple{B}) where {T, B}
     return Dual{T}(x, tx...)
 end
 
+#=
+Broadcasting `Dual{T}.(x, tx...)` splats `B + 1` arguments. Beyond 32 of them, Julia stops
+specializing the splat (`max_tuple_splat`), which leads to run-time dispatch and allocations
+for every element, and to kernel compilation errors on GPU arrays.
+For large batches, we broadcast over indices instead and pass the tangents as a single tuple.
+=#
+const MAX_BROADCAST_TANGENTS = 31
+
+function check_tangent_axes(x, tx::NTuple{B}) where {B}
+    for b in 1:B
+        if axes(tx[b]) != axes(x)
+            throw(DimensionMismatch("All tangents must have the same axes as the input"))
+        end
+    end
+    return nothing
+end
+
+@inline function dual_at_index(::Type{T}, xi, tx::NTuple{B}, I) where {T, B}
+    # inbounds is safe because tangent axes are checked beforehand
+    return Dual{T}(xi, Partials(ntuple(b -> @inbounds(tx[b][I]), Val(B))))
+end
+
 function make_dual(::Type{T}, x, tx::NTuple{B}) where {T, B}
-    return Dual{T}.(x, tx...)
+    if B <= MAX_BROADCAST_TANGENTS
+        return Dual{T}.(x, tx...)
+    elseif DI.ismutable_array(x)
+        return make_dual!(T, similar(x, Dual{T, eltype(x), B}), x, tx)
+    else
+        # immutable arrays like `SArray` have specialized `map` methods
+        return map(Dual{T}, x, tx...)
+    end
 end
 
 function make_dual!(::Type{T}, xdual, x, tx::NTuple{B}) where {T, B}
-    return xdual .= Dual{T}.(x, tx...)
+    if B <= MAX_BROADCAST_TANGENTS
+        return xdual .= Dual{T}.(x, tx...)
+    else
+        check_tangent_axes(x, tx)
+        return xdual .= dual_at_index.(T, x, Ref(tx), CartesianIndices(x))
+    end
 end
 
 myvalue(::Type{T}, ydual::Number) where {T} = value(T, ydual)

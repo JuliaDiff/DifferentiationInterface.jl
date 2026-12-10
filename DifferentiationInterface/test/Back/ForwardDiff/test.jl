@@ -96,6 +96,48 @@ end
     end
 end
 
+const DIFE = Base.get_extension(DI, :DifferentiationInterfaceForwardDiffExt)
+
+function make_dual_alloc(::Type{T}, xdual, x, tx) where {T}
+    return @allocated DIFE.make_dual!(T, xdual, x, tx)
+end
+
+@testset "Many tangents" begin
+    # https://github.com/JuliaDiff/DifferentiationInterface.jl/issues/1102
+    JLArrays.allowscalar(false)
+    backend = AutoForwardDiff()
+    f(x) = 2 .* x
+    @testset "B = $B, $(typeof(x))" for B in (8, 31, 32, 64),
+            x in (
+                rand(10),
+                rand(2, 5),
+                JLArrays.jl(rand(10)),
+                StaticArrays.@MVector(rand(10)),
+                StaticArrays.@SVector(rand(10)),
+            )
+
+        tx = ntuple(_ -> x .* rand(), B)
+        prep = prepare_pushforward(f, backend, x, tx)
+        ty_prepared = @inferred pushforward(f, prep, backend, x, tx)
+        ty_unprepared = @inferred pushforward(f, backend, x, tx)
+        for ty in (ty_prepared, ty_unprepared)
+            @test all(typeof(ty[b]) == typeof(x) for b in 1:B)
+            @test all(Array(ty[b]) ≈ 2 .* Array(tx[b]) for b in 1:B)
+        end
+        if x isa Vector
+            T = DIFE.tag_type(f, backend, x)
+            xdual = similar(x, ForwardDiff.Dual{T, eltype(x), B})
+            make_dual_alloc(T, xdual, x, tx)
+            @test make_dual_alloc(T, xdual, x, tx) == 0
+        end
+    end
+    @testset "Tangent size mismatch" begin
+        x = rand(10)
+        tx = (ntuple(_ -> rand(10), 31)..., rand(9))
+        @test_throws DimensionMismatch pushforward(f, backend, x, tx)
+    end
+end
+
 @testset verbose = true "Overloaded inputs" begin
     backend = AutoForwardDiff()
     sparse_backend = MyAutoSparse(AutoForwardDiff())

@@ -12,6 +12,7 @@ using ForwardDiff:
     GradientConfig,
     HessianConfig,
     JacobianConfig,
+    Partials,
     Tag,
     checktag,
     derivative,
