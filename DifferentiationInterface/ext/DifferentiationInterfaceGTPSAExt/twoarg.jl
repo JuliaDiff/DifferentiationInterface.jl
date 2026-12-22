@@ -28,18 +28,18 @@ function DI.prepare_pushforward_nokwarg(
         d = Descriptor(1, 1) # 1 variable to first order
     end
     if x isa Number
-        xt = TPS{promote_type(typeof(first(tx)), typeof(x), Float64)}(; use = d)
+        xt = tpstype(promote_type(typeof(first(tx)), typeof(x), Float64), Dynamic)(d)
     else
-        xt = similar(x, TPS{promote_type(eltype(first(tx)), eltype(x), Float64)})
+        xt = similar(x, tpstype(promote_type(eltype(first(tx)), eltype(x), Float64), Dynamic))
         for i in eachindex(xt)
-            xt[i] = TPS{promote_type(eltype(first(tx)), eltype(x), Float64)}(; use = d)
+            xt[i] = tpstype(promote_type(eltype(first(tx)), eltype(x), Float64), Dynamic)(d)
         end
     end
 
-    yt = similar(y, TPS{promote_type(eltype(y), Float64)})
+    yt = similar(y, tpstype(promote_type(eltype(y), Float64), Dynamic))
 
     for i in eachindex(yt)
-        yt[i] = TPS{promote_type(eltype(y), Float64)}(; use = d)
+        yt[i] = tpstype(promote_type(eltype(y), Float64), Dynamic)(d)
     end
     return GTPSATwoArgPushforwardPrep(_sig, xt, yt)
 end
@@ -136,18 +136,18 @@ function DI.prepare_jacobian_nokwarg(
     end
 
     # We set the slopes of each variable to 1 here, this will always be the case for Jacobian
-    xt = similar(x, TPS{promote_type(eltype(x), Float64)})
+    xt = similar(x, tpstype(promote_type(eltype(x), Float64), Dynamic))
     j = 1
     for i in eachindex(xt)
-        xt[i] = TPS{promote_type(eltype(x), Float64)}(; use = d)
+        xt[i] = tpstype(promote_type(eltype(x), Float64), Dynamic)(d)
         xt[i][j] = 1
         j += 1
     end
 
-    yt = similar(y, TPS{promote_type(eltype(y), Float64)})
+    yt = similar(y, tpstype(promote_type(eltype(y), Float64), Dynamic))
 
     for i in eachindex(yt)
-        yt[i] = TPS{promote_type(eltype(y), Float64)}(; use = d)
+        yt[i] = tpstype(promote_type(eltype(y), Float64), Dynamic)(d)
     end
 
     return GTPSATwoArgJacobianPrep(_sig, xt, yt)
@@ -166,7 +166,7 @@ function DI.jacobian(
     fc! = DI.fix_tail(f!, map(DI.unwrap, contexts)...)
     fc!(prep.yt, prep.xt)
     jac = similar(x, GTPSA.numtype(eltype(prep.yt)), (length(prep.yt), length(x)))
-    GTPSA.jacobian!(jac, prep.yt; include_params = true, unsafe_inbounds = true)
+    GTPSA.jacobian!(jac, prep.yt; include_prms = true, unsafe_inbounds = true)
     map!(t -> t[0], y, prep.yt)
     return jac
 end
@@ -184,7 +184,7 @@ function DI.jacobian!(
     foreach((t, xi) -> t[0] = xi, prep.xt, x) # Set the scalar part
     fc! = DI.fix_tail(f!, map(DI.unwrap, contexts)...)
     fc!(prep.yt, prep.xt)
-    GTPSA.jacobian!(jac, prep.yt; include_params = true, unsafe_inbounds = true)
+    GTPSA.jacobian!(jac, prep.yt; include_prms = true, unsafe_inbounds = true)
     map!(t -> t[0], y, prep.yt)
     return jac
 end

@@ -29,5 +29,5 @@ test_differentiation(AutoGTPSA(d1); type_stability = safetypestab(:full), loggin
 # Test with Descriptor using varying orders
 vos = 2 * ones(Int, 20)
 vos[1] = 3
-d2 = GTPSA.Descriptor(vos, 3)
+d2 = GTPSA.Descriptor(20, 3; no = vos)
 test_differentiation(AutoGTPSA(d2); type_stability = safetypestab(:full), logging = LOGGING);
