@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - New operators `value_gradient_and_hvp` and `value_gradient_and_hvp!`, which also return the primal value ([#1086](https://github.com/JuliaDiff/DifferentiationInterface.jl/pull/1086))
 
+### Changed
+
+- Update GTPSA extension for GTPSA v2, dropping support for GTPSA v1 ([#XXXX](https://github.com/JuliaDiff/DifferentiationInterface.jl/pull/XXXX))
+
 ### Deprecated
 
 - `gradient_and_hvp` and `gradient_and_hvp!` are deprecated in favor of `value_gradient_and_hvp` and `value_gradient_and_hvp!` ([#1086](https://github.com/JuliaDiff/DifferentiationInterface.jl/pull/1086))
