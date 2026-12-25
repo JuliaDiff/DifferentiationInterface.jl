@@ -16,30 +16,29 @@ function DI.prepare_pushforward_nokwarg(
         y,
         backend::AutoGTPSA{D},
         x,
-        tx::NTuple,
+        tx::NTuple{B},
         contexts::Vararg{DI.Constant, C}
-    ) where {F, D, C}
+    ) where {F, D, B, C}
     _sig = DI.signature(f!, y, backend, x, tx, contexts...; strict)
-    # For pushforward/JVP, we only actually need 1 single variable (in the GTPSA sense)
-    # because we even if we did multiple we will add up the derivatives of each at the end.
+    # 1 variable for each tangent, as for functions of one argument
     if D != Nothing
         d = backend.descriptor
     else
-        d = Descriptor(1, 1) # 1 variable to first order
+        d = GTPSA.withdesc(() -> Descriptor(B, 1)) # B variables to first order
     end
     if x isa Number
-        xt = TPS{promote_type(typeof(first(tx)), typeof(x), Float64)}(; use = d)
+        xt = tpstype(promote_type(typeof(first(tx)), typeof(x), Float64), Dynamic)(d)
     else
-        xt = similar(x, TPS{promote_type(eltype(first(tx)), eltype(x), Float64)})
+        xt = similar(x, tpstype(promote_type(eltype(first(tx)), eltype(x), Float64), Dynamic))
         for i in eachindex(xt)
-            xt[i] = TPS{promote_type(eltype(first(tx)), eltype(x), Float64)}(; use = d)
+            xt[i] = tpstype(promote_type(eltype(first(tx)), eltype(x), Float64), Dynamic)(d)
         end
     end
 
-    yt = similar(y, TPS{promote_type(eltype(y), Float64)})
+    yt = similar(y, tpstype(promote_type(eltype(y), Float64), Dynamic))
 
     for i in eachindex(yt)
-        yt[i] = TPS{promote_type(eltype(y), Float64)}(; use = d)
+        yt[i] = tpstype(promote_type(eltype(y), Float64), Dynamic)(d)
     end
     return GTPSATwoArgPushforwardPrep(_sig, xt, yt)
 end
@@ -50,19 +49,12 @@ function DI.pushforward(
         prep::GTPSATwoArgPushforwardPrep,
         backend::AutoGTPSA,
         x,
-        tx::NTuple,
+        tx::NTuple{B},
         contexts::Vararg{DI.Constant, C},
-    ) where {C}
+    ) where {B, C}
     DI.check_prep(f!, y, prep, backend, x, tx, contexts...)
-    fc! = DI.fix_tail(f!, map(DI.unwrap, contexts)...)
-    ty = map(tx) do dx
-        foreach((t, xi, dxi) -> (t[0] = xi; t[1] = dxi), prep.xt, x, dx)
-        fc!(prep.yt, prep.xt)
-        dy = map(t -> t[1], prep.yt)
-        return dy
-    end
-    map!(t -> t[0], y, prep.yt)
-    return ty
+    ty = ntuple(_ -> similar(y, GTPSA.numtype(eltype(prep.yt))), Val(B))
+    return DI.pushforward!(f!, y, ty, prep, backend, x, tx, contexts...)
 end
 
 function DI.pushforward!(
@@ -72,16 +64,18 @@ function DI.pushforward!(
         prep::GTPSATwoArgPushforwardPrep,
         backend::AutoGTPSA,
         x,
-        tx::NTuple,
+        tx::NTuple{B},
         contexts::Vararg{DI.Constant, C},
-    ) where {C}
+    ) where {B, C}
     DI.check_prep(f!, y, prep, backend, x, tx, contexts...)
+    foreach((t, xi) -> t[0] = xi, prep.xt, x) # Set the scalar part
+    for k in 1:B
+        foreach((t, dxi) -> t[k] = dxi, prep.xt, tx[k]) # Set the slopes
+    end
     fc! = DI.fix_tail(f!, map(DI.unwrap, contexts)...)
-    for b in eachindex(tx, ty)
-        dx, dy = tx[b], ty[b]
-        foreach((t, xi, dxi) -> (t[0] = xi; t[1] = dxi), prep.xt, x, dx)
-        fc!(prep.yt, prep.xt)
-        map!(t -> t[1], dy, prep.yt)
+    GTPSA.withdesc(() -> fc!(prep.yt, prep.xt), GTPSA.getdesc(first(prep.xt)))
+    for k in 1:B
+        map!(t -> t[k], ty[k], prep.yt)
     end
     map!(t -> t[0], y, prep.yt)
     return ty
@@ -116,6 +110,52 @@ function DI.value_and_pushforward!(
     return y, ty
 end
 
+## Pullback
+# Input: Contains either a single pre-allocated initial TPS
+# or a vector of pre-allocated TPSs.
+#
+# Output: Contains a vector of pre-allocated TPSs
+struct GTPSATwoArgPullbackPrep{SIG, X, Y} <: DI.PullbackPrep{SIG}
+    _sig::Val{SIG}
+    xt::X
+    yt::Y
+end
+
+function DI.prepare_pullback_nokwarg(
+        strict::Val,
+        f!::F,
+        y,
+        backend::AutoGTPSA,
+        x,
+        ty::NTuple,
+        contexts::Vararg{DI.Constant, C}
+    ) where {F, C}
+    _sig = DI.signature(f!, y, backend, x, ty, contexts...; strict)
+    xt = pullback_input(backend, x)
+    yt = similar(y, tpstype(promote_type(eltype(y), Float64), Dynamic))
+    for i in eachindex(yt)
+        yt[i] = tpstype(promote_type(eltype(y), Float64), Dynamic)(GTPSA.getdesc(first(xt)))
+    end
+    return GTPSATwoArgPullbackPrep(_sig, xt, yt)
+end
+
+function DI.value_and_pullback(
+        f!::F,
+        y,
+        prep::GTPSATwoArgPullbackPrep,
+        backend::AutoGTPSA,
+        x,
+        ty::NTuple,
+        contexts::Vararg{DI.Constant, C},
+    ) where {F, C}
+    DI.check_prep(f!, y, prep, backend, x, ty, contexts...)
+    foreach((t, xi) -> t[0] = xi, prep.xt, x) # Set the scalar part (slopes set in prepare)
+    fc! = DI.fix_tail(f!, map(DI.unwrap, contexts)...)
+    GTPSA.withdesc(() -> fc!(prep.yt, prep.xt), GTPSA.getdesc(first(prep.xt)))
+    map!(t -> t[0], y, prep.yt)
+    return y, pullback_output(prep.yt, x, ty)
+end
+
 ## Jacobian
 # Input: Contains a vector of pre-allocated TPSs
 # Output: Contains a vector of pre-allocated TPSs
@@ -132,22 +172,22 @@ function DI.prepare_jacobian_nokwarg(
     if D != Nothing
         d = backend.descriptor
     else
-        d = Descriptor(length(x), 1) # n variables to first order
+        d = GTPSA.withdesc(() -> Descriptor(length(x), 1)) # n variables to first order
     end
 
     # We set the slopes of each variable to 1 here, this will always be the case for Jacobian
-    xt = similar(x, TPS{promote_type(eltype(x), Float64)})
+    xt = similar(x, tpstype(promote_type(eltype(x), Float64), Dynamic))
     j = 1
     for i in eachindex(xt)
-        xt[i] = TPS{promote_type(eltype(x), Float64)}(; use = d)
+        xt[i] = tpstype(promote_type(eltype(x), Float64), Dynamic)(d)
         xt[i][j] = 1
         j += 1
     end
 
-    yt = similar(y, TPS{promote_type(eltype(y), Float64)})
+    yt = similar(y, tpstype(promote_type(eltype(y), Float64), Dynamic))
 
     for i in eachindex(yt)
-        yt[i] = TPS{promote_type(eltype(y), Float64)}(; use = d)
+        yt[i] = tpstype(promote_type(eltype(y), Float64), Dynamic)(d)
     end
 
     return GTPSATwoArgJacobianPrep(_sig, xt, yt)
@@ -164,9 +204,9 @@ function DI.jacobian(
     DI.check_prep(f!, y, prep, backend, x, contexts...)
     foreach((t, xi) -> t[0] = xi, prep.xt, x) # Set the scalar part
     fc! = DI.fix_tail(f!, map(DI.unwrap, contexts)...)
-    fc!(prep.yt, prep.xt)
+    GTPSA.withdesc(() -> fc!(prep.yt, prep.xt), GTPSA.getdesc(first(prep.xt)))
     jac = similar(x, GTPSA.numtype(eltype(prep.yt)), (length(prep.yt), length(x)))
-    GTPSA.jacobian!(jac, prep.yt; include_params = true, unsafe_inbounds = true)
+    GTPSA.jacobian!(jac, prep.yt; include_prms = true, unsafe_inbounds = true)
     map!(t -> t[0], y, prep.yt)
     return jac
 end
@@ -183,8 +223,8 @@ function DI.jacobian!(
     DI.check_prep(f!, y, prep, backend, x, contexts...)
     foreach((t, xi) -> t[0] = xi, prep.xt, x) # Set the scalar part
     fc! = DI.fix_tail(f!, map(DI.unwrap, contexts)...)
-    fc!(prep.yt, prep.xt)
-    GTPSA.jacobian!(jac, prep.yt; include_params = true, unsafe_inbounds = true)
+    GTPSA.withdesc(() -> fc!(prep.yt, prep.xt), GTPSA.getdesc(first(prep.xt)))
+    GTPSA.jacobian!(jac, prep.yt; include_prms = true, unsafe_inbounds = true)
     map!(t -> t[0], y, prep.yt)
     return jac
 end

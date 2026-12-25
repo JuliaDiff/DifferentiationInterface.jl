@@ -1,3 +1,18 @@
+# `GTPSA.withdesc(f, d)` makes `d` the current `Descriptor` inside of `f` only. The function is
+# evaluated with that of the preparation, because numbers that it converts to `TPS`s (e.g. in
+# `zero(eltype(x))`) take the current one. And the `Descriptor`s generated here are created in a
+# `withdesc`, so that they do not replace the current one of the user.
+function evaluate(fc, xt)
+    d = GTPSA.getdesc(first(xt))
+    return GTPSA.withdesc(() -> to_tps(fc(xt), d), d)
+end
+
+# What does not depend on x comes out of the function as a number: a constant `TPS`
+to_tps(y::TPS, d) = y
+to_tps(y::AbstractArray{<:TPS}, d) = y
+to_tps(y::Number, d) = tpstype(promote_type(typeof(y), Float64), Dynamic)(y, d)
+to_tps(y::AbstractArray, d) = map(yi -> to_tps(yi, d), y)
+
 ## Pushforward
 
 # Contains either a single pre-allocated initial TPS
@@ -12,24 +27,24 @@ function DI.prepare_pushforward_nokwarg(
         f::F,
         backend::AutoGTPSA{D},
         x,
-        tx::NTuple,
+        tx::NTuple{B},
         contexts::Vararg{DI.Constant, C}
-    ) where {F, D, C}
+    ) where {F, D, B, C}
     _sig = DI.signature(f, backend, x, tx, contexts...; strict)
-    # For pushforward/JVP, we only actually need 1 single variable (in the GTPSA sense)
-    # because we even if we did multiple we will add up the derivatives of each at the end.
+    # For pushforward/JVP, we only need 1 variable (in the GTPSA sense) for each tangent: with
+    # x + v₁ tx[1] + v₂ tx[2] + ..., the derivative with respect to vₖ is the pushforward of tx[k].
     if D != Nothing
         d = backend.descriptor
     else
-        d = Descriptor(1, 1) # 1 variable to first order
+        d = GTPSA.withdesc(() -> Descriptor(B, 1)) # B variables to first order
     end
     if x isa Number
-        xt = TPS{promote_type(typeof(first(tx)), typeof(x), Float64)}(; use = d)
+        xt = tpstype(promote_type(typeof(first(tx)), typeof(x), Float64), Dynamic)(d)
         return GTPSAOneArgPushforwardPrep(_sig, xt)
     else
-        xt = similar(x, TPS{promote_type(eltype(first(tx)), eltype(x), Float64)})
+        xt = similar(x, tpstype(promote_type(eltype(first(tx)), eltype(x), Float64), Dynamic))
         for i in eachindex(xt)
-            xt[i] = TPS{promote_type(eltype(first(tx)), eltype(x), Float64)}(; use = d)
+            xt[i] = tpstype(promote_type(eltype(first(tx)), eltype(x), Float64), Dynamic)(d)
         end
         return GTPSAOneArgPushforwardPrep(_sig, xt)
     end
@@ -44,17 +59,7 @@ function DI.pushforward(
         contexts::Vararg{DI.Constant, C},
     ) where {C}
     DI.check_prep(f, prep, backend, x, tx, contexts...)
-    fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    ty = map(tx) do dx
-        foreach((t, xi, dxi) -> (t[0] = xi; t[1] = dxi), prep.xt, x, dx)
-        yt = fc(prep.xt)
-        if yt isa Number
-            return yt[1]
-        else
-            dy = map(t -> t[1], yt)
-            return dy
-        end
-    end
+    _, ty = DI.value_and_pushforward(f, prep, backend, x, tx, contexts...)
     return ty
 end
 
@@ -68,13 +73,7 @@ function DI.pushforward!(
         contexts::Vararg{DI.Constant, C},
     ) where {C}
     DI.check_prep(f, prep, backend, x, tx, contexts...)
-    fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    for b in eachindex(tx, ty)
-        dx, dy = tx[b], ty[b]
-        foreach((t, xi, dxi) -> (t[0] = xi; t[1] = dxi), prep.xt, x, dx)
-        yt = fc(prep.xt)
-        map!(t -> t[1], dy, yt)
-    end
+    DI.value_and_pushforward!(f, ty, prep, backend, x, tx, contexts...)
     return ty
 end
 
@@ -83,13 +82,21 @@ function DI.value_and_pushforward(
         prep::GTPSAOneArgPushforwardPrep,
         backend::AutoGTPSA,
         x,
-        tx::NTuple,
+        tx::NTuple{B},
         contexts::Vararg{DI.Constant, C},
-    ) where {C}
+    ) where {B, C}
     DI.check_prep(f, prep, backend, x, tx, contexts...)
-    ty = DI.pushforward(f, prep, backend, x, tx, contexts...)
-    y = f(x, map(DI.unwrap, contexts)...)  # TODO: optimize
-    return y, ty
+    foreach((t, xi) -> t[0] = xi, prep.xt, x) # Set the scalar part
+    for k in 1:B
+        foreach((t, dxi) -> t[k] = dxi, prep.xt, tx[k]) # Set the slopes
+    end
+    fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
+    yt = evaluate(fc, prep.xt)
+    if yt isa Number
+        return yt[0], ntuple(k -> yt[k], Val(B))
+    else
+        return map(t -> t[0], yt), ntuple(k -> map(t -> t[k], yt), Val(B))
+    end
 end
 
 function DI.value_and_pushforward!(
@@ -98,13 +105,99 @@ function DI.value_and_pushforward!(
         prep::GTPSAOneArgPushforwardPrep,
         backend::AutoGTPSA,
         x,
-        tx::NTuple,
+        tx::NTuple{B},
         contexts::Vararg{DI.Constant, C},
-    ) where {C}
+    ) where {B, C}
     DI.check_prep(f, prep, backend, x, tx, contexts...)
-    DI.pushforward!(f, ty, prep, backend, x, tx, contexts...)
-    y = f(x, map(DI.unwrap, contexts)...)  # TODO: optimize
-    return y, ty
+    foreach((t, xi) -> t[0] = xi, prep.xt, x) # Set the scalar part
+    for k in 1:B
+        foreach((t, dxi) -> t[k] = dxi, prep.xt, tx[k]) # Set the slopes
+    end
+    fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
+    yt = evaluate(fc, prep.xt)
+    for k in 1:B
+        map!(t -> t[k], ty[k], yt)
+    end
+    return map(t -> t[0], yt), ty
+end
+
+## Pullback
+# Contains either a single pre-allocated initial TPS
+# or a vector of pre-allocated TPSs.
+struct GTPSAOneArgPullbackPrep{SIG, X} <: DI.PullbackPrep{SIG}
+    _sig::Val{SIG}
+    xt::X
+end
+
+# As for the gradient, all variables are used, and the pullbacks are made from the derivatives.
+# A complex function may not be holomorphic (e.g. abs2), so for complex x the real and the
+# imaginary part of each element are separate variables: xⱼ + vⱼ + im * vₙ₊ⱼ.
+function pullback_input(backend::AutoGTPSA{D}, x) where {D}
+    n = length(x)
+    if D != Nothing
+        d = backend.descriptor
+    else
+        nv = eltype(x) <: Complex ? 2n : n
+        d = GTPSA.withdesc(() -> Descriptor(nv, 1)) # nv variables to first order
+    end
+    T = tpstype(promote_type(eltype(x), Float64), Dynamic)
+    if x isa Number
+        xt = T(d)
+    else
+        xt = similar(x, T)
+        for i in eachindex(xt)
+            xt[i] = T(d)
+        end
+    end
+    for (j, t) in enumerate(xt)
+        t[j] = 1
+        if eltype(x) <: Complex
+            t[n + j] = im
+        end
+    end
+    return xt
+end
+
+# DI's convention for the pullback of dy: Σᵢ conj(∂yᵢ/∂xⱼ) * dyᵢ for real x. For complex x the real part
+# of this sum for the real part of xⱼ, plus im times that for its imaginary part.
+function pullback_output(yt, x, ty::NTuple)
+    n = length(x)
+    nv = eltype(x) <: Complex ? 2n : n
+    dyi_dx = Vector{GTPSA.numtype(eltype(yt))}(undef, nv)
+    return map(ty) do dy
+        dx = zeros(promote_type(eltype(dyi_dx), eltype(dy)), nv)
+        for (t, dyi) in zip(yt, dy)
+            GTPSA.gradient!(dyi_dx, t; include_prms = true, unsafe_inbounds = true)
+            dx .+= conj.(dyi_dx) .* dyi
+        end
+        if eltype(x) <: Complex
+            dx = complex.(real.(view(dx, 1:n)), real.(view(dx, (n + 1):nv)))
+        end
+        return x isa Number ? only(dx) : copyto!(similar(x, eltype(dx)), dx)
+    end
+end
+
+function DI.prepare_pullback_nokwarg(
+        strict::Val, f::F, backend::AutoGTPSA, x, ty::NTuple, contexts::Vararg{DI.Constant, C}
+    ) where {F, C}
+    _sig = DI.signature(f, backend, x, ty, contexts...; strict)
+    return GTPSAOneArgPullbackPrep(_sig, pullback_input(backend, x))
+end
+
+function DI.value_and_pullback(
+        f::F,
+        prep::GTPSAOneArgPullbackPrep,
+        backend::AutoGTPSA,
+        x,
+        ty::NTuple,
+        contexts::Vararg{DI.Constant, C},
+    ) where {F, C}
+    DI.check_prep(f, prep, backend, x, ty, contexts...)
+    foreach((t, xi) -> t[0] = xi, prep.xt, x) # Set the scalar part (slopes set in prepare)
+    fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
+    yt = evaluate(fc, prep.xt)
+    y = yt isa Number ? yt[0] : map(t -> t[0], yt)
+    return y, pullback_output(yt, x, ty)
 end
 
 ## Gradient
@@ -122,16 +215,32 @@ function DI.prepare_gradient_nokwarg(
     if D != Nothing
         d = backend.descriptor
     else
-        d = Descriptor(length(x), 1) # n variables to first order
+        d = GTPSA.withdesc(() -> Descriptor(length(x), 1)) # n variables to first order
     end
-    xt = similar(x, TPS{promote_type(eltype(x), Float64)})
+    xt = similar(x, tpstype(promote_type(eltype(x), Float64), Dynamic))
     j = 1
     for i in eachindex(xt)
-        xt[i] = TPS{promote_type(eltype(x), Float64)}(; use = d)
+        xt[i] = tpstype(promote_type(eltype(x), Float64), Dynamic)(d)
         xt[i][j] = 1
         j += 1
     end
     return GTPSAOneArgGradientPrep(_sig, xt)
+end
+
+# For complex x it is the pullback of 1, which has the variables for the imaginary parts
+function DI.prepare_gradient_nokwarg(
+        strict::Val,
+        f,
+        backend::AutoGTPSA,
+        x::AbstractArray{<:Complex},
+        contexts::Vararg{DI.Constant, C}
+    ) where {C}
+    _sig = DI.signature(f, backend, x, contexts...; strict)
+    y = f(x, map(DI.unwrap, contexts)...)
+    pullback_prep = DI.prepare_pullback_nokwarg(
+        strict, f, backend, x, (oneunit(y),), contexts...
+    )
+    return DI.PullbackGradientPrep(_sig, y, pullback_prep)
 end
 
 function DI.gradient(
@@ -140,9 +249,9 @@ function DI.gradient(
     DI.check_prep(f, prep, backend, x, contexts...)
     foreach((t, xi) -> t[0] = xi, prep.xt, x) # Set the scalar part (slopes set in prepare)
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    yt = fc(prep.xt)
+    yt = evaluate(fc, prep.xt)
     grad = similar(x, GTPSA.numtype(yt))
-    GTPSA.gradient!(grad, yt; include_params = true, unsafe_inbounds = true)
+    GTPSA.gradient!(grad, yt; include_prms = true, unsafe_inbounds = true)
     return grad
 end
 
@@ -157,8 +266,8 @@ function DI.gradient!(
     DI.check_prep(f, prep, backend, x, contexts...)
     foreach((t, xi) -> t[0] = xi, prep.xt, x) # Set the scalar part
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    yt = fc(prep.xt)
-    GTPSA.gradient!(grad, yt; include_params = true, unsafe_inbounds = true)
+    yt = evaluate(fc, prep.xt)
+    GTPSA.gradient!(grad, yt; include_prms = true, unsafe_inbounds = true)
     return grad
 end
 
@@ -168,9 +277,9 @@ function DI.value_and_gradient(
     DI.check_prep(f, prep, backend, x, contexts...)
     foreach((t, xi) -> t[0] = xi, prep.xt, x) # Set the scalar part (slopes set in prepare)
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    yt = fc(prep.xt)
+    yt = evaluate(fc, prep.xt)
     grad = similar(x, GTPSA.numtype(yt))
-    GTPSA.gradient!(grad, yt; include_params = true, unsafe_inbounds = true)
+    GTPSA.gradient!(grad, yt; include_prms = true, unsafe_inbounds = true)
     return yt[0], grad
 end
 
@@ -185,8 +294,8 @@ function DI.value_and_gradient!(
     DI.check_prep(f, prep, backend, x, contexts...)
     foreach((t, xi) -> t[0] = xi, prep.xt, x) # Set the scalar part (slopes set in prepare)
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    yt = fc(prep.xt)
-    GTPSA.gradient!(grad, yt; include_params = true, unsafe_inbounds = true)
+    yt = evaluate(fc, prep.xt)
+    GTPSA.gradient!(grad, yt; include_prms = true, unsafe_inbounds = true)
     return yt[0], grad
 end
 
@@ -205,14 +314,14 @@ function DI.prepare_jacobian_nokwarg(
     if D != Nothing
         d = backend.descriptor
     else
-        d = Descriptor(length(x), 1) # n variables to first order
+        d = GTPSA.withdesc(() -> Descriptor(length(x), 1)) # n variables to first order
     end
 
     # We set the slopes of each variable to 1 here, this will always be the case for Jacobian
-    xt = similar(x, TPS{promote_type(eltype(x), Float64)})
+    xt = similar(x, tpstype(promote_type(eltype(x), Float64), Dynamic))
     j = 1
     for i in eachindex(xt)
-        xt[i] = TPS{promote_type(eltype(x), Float64)}(; use = d)
+        xt[i] = tpstype(promote_type(eltype(x), Float64), Dynamic)(d)
         xt[i][j] = 1
         j += 1
     end
@@ -225,9 +334,9 @@ function DI.jacobian(
     DI.check_prep(f, prep, backend, x, contexts...)
     foreach((t, xi) -> t[0] = xi, prep.xt, x) # Set the scalar part
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    yt = fc(prep.xt)
+    yt = evaluate(fc, prep.xt)
     jac = similar(x, GTPSA.numtype(eltype(yt)), (length(yt), length(x)))
-    GTPSA.jacobian!(jac, yt; include_params = true, unsafe_inbounds = true)
+    GTPSA.jacobian!(jac, yt; include_prms = true, unsafe_inbounds = true)
     return jac
 end
 
@@ -242,8 +351,8 @@ function DI.jacobian!(
     DI.check_prep(f, prep, backend, x, contexts...)
     foreach((t, xi) -> t[0] = xi, prep.xt, x) # Set the scalar part
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    yt = fc(prep.xt)
-    GTPSA.jacobian!(jac, yt; include_params = true, unsafe_inbounds = true)
+    yt = evaluate(fc, prep.xt)
+    GTPSA.jacobian!(jac, yt; include_prms = true, unsafe_inbounds = true)
     return jac
 end
 
@@ -253,9 +362,9 @@ function DI.value_and_jacobian(
     DI.check_prep(f, prep, backend, x, contexts...)
     foreach((t, xi) -> t[0] = xi, prep.xt, x) # Set the scalar part
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    yt = fc(prep.xt)
+    yt = evaluate(fc, prep.xt)
     jac = similar(x, GTPSA.numtype(eltype(yt)), (length(yt), length(x)))
-    GTPSA.jacobian!(jac, yt; include_params = true, unsafe_inbounds = true)
+    GTPSA.jacobian!(jac, yt; include_prms = true, unsafe_inbounds = true)
     y = map(t -> t[0], yt)
     return y, jac
 end
@@ -271,8 +380,8 @@ function DI.value_and_jacobian!(
     DI.check_prep(f, prep, backend, x, contexts...)
     foreach((t, xi) -> t[0] = xi, prep.xt, x) # Set the scalar part
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    yt = fc(prep.xt)
-    GTPSA.jacobian!(jac, yt; include_params = true, unsafe_inbounds = true)
+    yt = evaluate(fc, prep.xt)
+    GTPSA.jacobian!(jac, yt; include_prms = true, unsafe_inbounds = true)
     y = map(t -> t[0], yt)
     return y, jac
 end
@@ -291,9 +400,9 @@ function DI.prepare_second_derivative_nokwarg(
     if D != Nothing
         d = backend.descriptor
     else
-        d = Descriptor(1, 2)
+        d = GTPSA.withdesc(() -> Descriptor(1, 2))
     end
-    xt = TPS{promote_type(typeof(x), Float64)}(; use = d)
+    xt = tpstype(promote_type(typeof(x), Float64), Dynamic)(d)
     xt[1] = 1 # Set slope
     return GTPSAOneArgSecondDerivativePrep(_sig, xt)
 end
@@ -308,7 +417,7 @@ function DI.second_derivative(
     DI.check_prep(f, prep, backend, x, contexts...)
     prep.xt[0] = x
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    yt = fc(prep.xt)
+    yt = evaluate(fc, prep.xt)
     if D == Nothing
         idx2 = 2
     else
@@ -337,7 +446,7 @@ function DI.second_derivative!(
     DI.check_prep(f, prep, backend, x, contexts...)
     prep.xt[0] = x
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    yt = fc(prep.xt)
+    yt = evaluate(fc, prep.xt)
     if D == Nothing
         idx2 = 2
     else
@@ -359,7 +468,7 @@ function DI.value_derivative_and_second_derivative(
     DI.check_prep(f, prep, backend, x, contexts...)
     prep.xt[0] = x
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    yt = fc(prep.xt)
+    yt = evaluate(fc, prep.xt)
     if D == Nothing
         idx2 = 2
     else
@@ -391,7 +500,7 @@ function DI.value_derivative_and_second_derivative!(
     DI.check_prep(f, prep, backend, x, contexts...)
     prep.xt[0] = x
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    yt = fc(prep.xt)
+    yt = evaluate(fc, prep.xt)
     y = map(t -> t[0], yt)
     if D == Nothing
         idx2 = 2
@@ -406,12 +515,10 @@ function DI.value_derivative_and_second_derivative!(
 end
 
 ## Hessian
-# Stores allocated array of TPS and an array for the monomial coefficient
-# indexing in GTPSA.cycle! (which is used if a Descriptor is specified)
-struct GTPSAOneArgHessianPrep{SIG, X, M} <: DI.HessianPrep{SIG}
+# Contains a vector of pre-allocated TPSs
+struct GTPSAOneArgHessianPrep{SIG, X} <: DI.HessianPrep{SIG}
     _sig::Val{SIG}
     xt::X
-    m::M
 end
 
 function DI.prepare_hessian_nokwarg(
@@ -420,50 +527,37 @@ function DI.prepare_hessian_nokwarg(
     _sig = DI.signature(f, backend, x, contexts...; strict)
     if D != Nothing
         d = backend.descriptor
-        m = Vector{UInt8}(undef, length(x))
     else
-        nn = length(x)
-        d = Descriptor(nn, 2)
-        # If all variables/variable+parameters have truncation order > 2, then
-        # the indexing is known beforehand and we can do it (very slightly) faster
-        m = nothing
+        d = GTPSA.withdesc(() -> Descriptor(length(x), 2)) # n variables to second order
     end
-    xt = similar(x, TPS{promote_type(eltype(x), Float64)})
+    xt = similar(x, tpstype(promote_type(eltype(x), Float64), Dynamic))
 
     # xt and x have same indexing because of similar
     # Setting the first derivatives must be 1-based
     # linear with the variables.
     j = 1
     for i in eachindex(xt)
-        xt[i] = TPS{promote_type(eltype(x), Float64)}(; use = d)
+        xt[i] = tpstype(promote_type(eltype(x), Float64), Dynamic)(d)
         xt[i][j] = 1
         j += 1
     end
 
-    return GTPSAOneArgHessianPrep(_sig, xt, m)
+    return GTPSAOneArgHessianPrep(_sig, xt)
 end
 
 function DI.hessian(
         f,
         prep::GTPSAOneArgHessianPrep,
-        backend::AutoGTPSA{D},
+        backend::AutoGTPSA,
         x,
         contexts::Vararg{DI.Constant, C},
-    ) where {D, C}
+    ) where {C}
     DI.check_prep(f, prep, backend, x, contexts...)
     foreach((t, xi) -> t[0] = xi, prep.xt, x) # Set the scalar part
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    yt = fc(prep.xt)
+    yt = evaluate(fc, prep.xt)
     hess = similar(x, GTPSA.numtype(yt), (length(x), length(x)))
-    unsafe_fast = D == Nothing ? true : false
-    GTPSA.hessian!(
-        hess,
-        yt;
-        include_params = true,
-        unsafe_inbounds = true,
-        unsafe_fast = unsafe_fast,
-        tmp_mono = prep.m,
-    )
+    GTPSA.hessian!(hess, yt; include_prms = true, unsafe_inbounds = true)
     return hess
 end
 
@@ -471,49 +565,33 @@ function DI.hessian!(
         f,
         hess,
         prep::GTPSAOneArgHessianPrep,
-        backend::AutoGTPSA{D},
+        backend::AutoGTPSA,
         x,
         contexts::Vararg{DI.Constant, C},
-    ) where {D, C}
+    ) where {C}
     DI.check_prep(f, prep, backend, x, contexts...)
     foreach((t, xi) -> t[0] = xi, prep.xt, x) # Set the scalar part
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    yt = fc(prep.xt)
-    unsafe_fast = D == Nothing ? true : false
-    GTPSA.hessian!(
-        hess,
-        yt;
-        include_params = true,
-        unsafe_inbounds = true,
-        unsafe_fast = unsafe_fast,
-        tmp_mono = prep.m,
-    )
+    yt = evaluate(fc, prep.xt)
+    GTPSA.hessian!(hess, yt; include_prms = true, unsafe_inbounds = true)
     return hess
 end
 
 function DI.value_gradient_and_hessian(
         f,
         prep::GTPSAOneArgHessianPrep,
-        backend::AutoGTPSA{D},
+        backend::AutoGTPSA,
         x,
         contexts::Vararg{DI.Constant, C},
-    ) where {D, C}
+    ) where {C}
     DI.check_prep(f, prep, backend, x, contexts...)
     foreach((t, xi) -> t[0] = xi, prep.xt, x) # Set the scalar part
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    yt = fc(prep.xt)
+    yt = evaluate(fc, prep.xt)
     grad = similar(x, GTPSA.numtype(yt))
-    GTPSA.gradient!(grad, yt; include_params = true, unsafe_inbounds = true)
+    GTPSA.gradient!(grad, yt; include_prms = true, unsafe_inbounds = true)
     hess = similar(x, GTPSA.numtype(yt), (length(x), length(x)))
-    unsafe_fast = D == Nothing ? true : false
-    GTPSA.hessian!(
-        hess,
-        yt;
-        include_params = true,
-        unsafe_inbounds = true,
-        unsafe_fast = unsafe_fast,
-        tmp_mono = prep.m,
-    )
+    GTPSA.hessian!(hess, yt; include_prms = true, unsafe_inbounds = true)
     return yt[0], grad, hess
 end
 
@@ -522,28 +600,133 @@ function DI.value_gradient_and_hessian!(
         grad,
         hess,
         prep::GTPSAOneArgHessianPrep,
-        backend::AutoGTPSA{D},
+        backend::AutoGTPSA,
         x,
         contexts::Vararg{DI.Constant, C},
-    ) where {D, C}
+    ) where {C}
     DI.check_prep(f, prep, backend, x, contexts...)
     foreach((t, xi) -> t[0] = xi, prep.xt, x) # Set the scalar part
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    yt = fc(prep.xt)
-    GTPSA.gradient!(grad, yt; include_params = true, unsafe_inbounds = true)
-    unsafe_fast = D == Nothing ? true : false
-    GTPSA.hessian!(
-        hess,
-        yt;
-        include_params = true,
-        unsafe_inbounds = true,
-        unsafe_fast = unsafe_fast,
-        tmp_mono = prep.m,
-    )
+    yt = evaluate(fc, prep.xt)
+    GTPSA.gradient!(grad, yt; include_prms = true, unsafe_inbounds = true)
+    GTPSA.hessian!(hess, yt; include_prms = true, unsafe_inbounds = true)
     return yt[0], grad, hess
 end
 
-struct GTPSAOneArgHVPPrep{SIG, E, H} <: DI.HVPPrep{SIG}
+## HVP
+# Contains a vector of pre-allocated TPSs
+struct GTPSAOneArgHVPPrep{SIG, X} <: DI.HVPPrep{SIG}
+    _sig::Val{SIG}
+    xt::X
+end
+
+# The Hessian is not needed: with n variables yᵢ and one parameter εₖ for each tangent, both only to
+# first order, f(x + y + ε₁ tx[1] + ε₂ tx[2] + ...) has the coefficients
+#   yᵢ:     the gradient
+#   yᵢ εₖ:  Σⱼ Hᵢⱼ tx[k]ⱼ, the HVP
+# These are (n + 1) * (B + 1) coefficients, instead of (n + 1) * (n + 2) / 2 for the Hessian.
+function DI.prepare_hvp_nokwarg(
+        strict::Val,
+        f,
+        backend::AutoGTPSA{Nothing},
+        x,
+        tx::NTuple{B},
+        contexts::Vararg{DI.Constant, C}
+    ) where {B, C}
+    _sig = DI.signature(f, backend, x, tx, contexts...; strict)
+    d = GTPSA.withdesc(() -> Descriptor(length(x), 1; np = B, po = 1, ko = 1, to = 2))
+    T = tpstype(promote_type(eltype(first(tx)), eltype(x), Float64), Dynamic)
+    xt = similar(x, T)
+    for (j, i) in enumerate(eachindex(xt))
+        xt[i] = T(d)
+        xt[i][j] = 1
+    end
+    return GTPSAOneArgHVPPrep(_sig, xt)
+end
+
+# The coefficients are ordered 1, y₁...yₙ, ε₁...ε_B, y₁ε₁...yₙε₁, y₁ε₂...
+function hvp_coefficients!(tg::NTuple{B}, yt, n) where {B}
+    for k in 1:B
+        for (i, j) in enumerate(eachindex(tg[k]))
+            tg[k][j] = yt[n + B + (k - 1) * n + i]
+        end
+    end
+    return tg
+end
+
+function hvp_output(f, prep, x, tx::NTuple{B}, contexts...) where {B}
+    foreach((t, xi) -> t[0] = xi, prep.xt, x) # Set the scalar part (slopes of y set in prepare)
+    for k in 1:B
+        foreach((t, dxi) -> t[length(x) + k] = dxi, prep.xt, tx[k])
+    end
+    fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
+    return evaluate(fc, prep.xt)
+end
+
+function DI.hvp(
+        f,
+        prep::GTPSAOneArgHVPPrep,
+        backend::AutoGTPSA,
+        x,
+        tx::NTuple,
+        contexts::Vararg{DI.Constant, C},
+    ) where {C}
+    DI.check_prep(f, prep, backend, x, tx, contexts...)
+    _, _, tg = DI.value_gradient_and_hvp(f, prep, backend, x, tx, contexts...)
+    return tg
+end
+
+function DI.hvp!(
+        f,
+        tg::NTuple,
+        prep::GTPSAOneArgHVPPrep,
+        backend::AutoGTPSA,
+        x,
+        tx::NTuple{B},
+        contexts::Vararg{DI.Constant, C},
+    ) where {B, C}
+    DI.check_prep(f, prep, backend, x, tx, contexts...)
+    yt = hvp_output(f, prep, x, tx, contexts...)
+    hvp_coefficients!(tg, yt, length(x))
+    return tg
+end
+
+function DI.value_gradient_and_hvp(
+        f,
+        prep::GTPSAOneArgHVPPrep,
+        backend::AutoGTPSA,
+        x,
+        tx::NTuple,
+        contexts::Vararg{DI.Constant, C},
+    ) where {C}
+    DI.check_prep(f, prep, backend, x, tx, contexts...)
+    yt = hvp_output(f, prep, x, tx, contexts...)
+    grad = similar(x, GTPSA.numtype(yt))
+    tg = map(_ -> similar(x, GTPSA.numtype(yt)), tx)
+    GTPSA.gradient!(grad, yt; include_prms = false, unsafe_inbounds = true)
+    hvp_coefficients!(tg, yt, length(x))
+    return yt[0], grad, tg
+end
+
+function DI.value_gradient_and_hvp!(
+        f,
+        grad,
+        tg::NTuple,
+        prep::GTPSAOneArgHVPPrep,
+        backend::AutoGTPSA,
+        x,
+        tx::NTuple,
+        contexts::Vararg{DI.Constant, C},
+    ) where {C}
+    DI.check_prep(f, prep, backend, x, tx, contexts...)
+    yt = hvp_output(f, prep, x, tx, contexts...)
+    GTPSA.gradient!(grad, yt; include_prms = false, unsafe_inbounds = true)
+    hvp_coefficients!(tg, yt, length(x))
+    return yt[0], grad, tg
+end
+
+# With a Descriptor of the user, which has variables for x only, the HVP is made from the Hessian
+struct GTPSAOneArgHessianHVPPrep{SIG, E, H} <: DI.HVPPrep{SIG}
     _sig::Val{SIG}
     hessprep::E
     hess::H
@@ -556,12 +739,12 @@ function DI.prepare_hvp_nokwarg(
     hessprep = DI.prepare_hessian_nokwarg(strict, f, backend, x, contexts...)
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
     hess = similar(x, typeof(fc(x)), (length(x), length(x)))
-    return GTPSAOneArgHVPPrep(_sig, hessprep, hess)
+    return GTPSAOneArgHessianHVPPrep(_sig, hessprep, hess)
 end
 
 function DI.hvp(
         f,
-        prep::GTPSAOneArgHVPPrep,
+        prep::GTPSAOneArgHessianHVPPrep,
         backend::AutoGTPSA,
         x,
         tx::NTuple,
@@ -587,7 +770,7 @@ end
 function DI.hvp!(
         f,
         tg::NTuple,
-        prep::GTPSAOneArgHVPPrep,
+        prep::GTPSAOneArgHessianHVPPrep,
         backend::AutoGTPSA,
         x,
         tx::NTuple,
@@ -611,7 +794,7 @@ end
 
 function DI.value_gradient_and_hvp(
         f,
-        prep::GTPSAOneArgHVPPrep,
+        prep::GTPSAOneArgHessianHVPPrep,
         backend::AutoGTPSA{D},
         x,
         tx::NTuple,
@@ -641,7 +824,7 @@ function DI.value_gradient_and_hvp!(
         f,
         grad,
         tg,
-        prep::GTPSAOneArgHVPPrep,
+        prep::GTPSAOneArgHessianHVPPrep,
         backend::AutoGTPSA{D},
         x,
         tx::NTuple,
