@@ -48,7 +48,7 @@ In practice, many AD backends have custom implementations for high-level operato
     | `AutoFiniteDiff`           | 🔀    | ❌    | ✅     | ✅      | ✅     | ✅      | ❌     | ❌      |
     | `AutoFiniteDifferences`    | 🔀    | ✅    | ❌     | ✅      | ✅     | ❌      | ❌     | ❌      |
     | `AutoForwardDiff`          | ✅    | ❌    | ✅     | ✅      | ✅     | ✅      | ✅     | ✅      |
-    | `AutoGTPSA`                | ✅    | ❌    | ❌     | ✅      | ✅     | ✅      | ✅     | ✅      |
+    | `AutoGTPSA`                | ✅    | ✅    | ❌     | ✅      | ✅     | ✅      | ✅     | ✅      |
     | `AutoHyperHessians`        | ❌    | ❌    | ❌     | ❌      | ❌     | ✅      | ✅     | ✅      |
     | `AutoMooncake`             | ❌    | ✅    | ❌     | ✅      | ❌     | ❌      | ❌     | ❌      |
     | `AutoMooncakeForward`      | ✅    | ❌    | ❌     | ❌      | ❌     | ❌      | ❌     | ❌      |
@@ -160,11 +160,20 @@ For higher level operators, preparation creates a [config object](https://juliad
 
 For all operators, preparation preallocates the input [`TPS`s](https://bmad-sim.github.io/GTPSA.jl/stable/man/c_tps/), and for in-place functions the output `TPS`s as well. For minimal allocations of `TPS` temporaries inside of a function, the [`@FastTPSA`/`@FastTPSA!`](https://bmad-sim.github.io/GTPSA.jl/stable/man/j_fastgtpsa/) macros are recommended.
 
-If a GTPSA [`Descriptor`](https://bmad-sim.github.io/GTPSA.jl/stable/man/b_descriptor/) is not provided to `AutoGTPSA`, then a `Descriptor` will be generated in preparation based on the context.
+If a GTPSA [`Descriptor`](https://bmad-sim.github.io/GTPSA.jl/stable/man/b_descriptor/) is not provided to `AutoGTPSA`, then a `Descriptor` with only the monomials that the operator needs will be generated in preparation. Every operator evaluates the function once, also for several tangents:
+
+  - `pushforward` uses one [GTPSA "variable"](https://bmad-sim.github.io/GTPSA.jl/stable/quickstart/#Calculating-a-Truncated-Power-Series) per tangent, to first order.
+  - `pullback`, `gradient` and `jacobian` use one variable per input, to first order. A `pullback` therefore costs about as much as a `jacobian`.
+  - `second_derivative` and `hessian` use one variable per input, to second order.
+  - `hvp` uses one variable per input and one GTPSA "parameter" per tangent, both to first order. It does not compute the Hessian.
+
+The function is evaluated with this `Descriptor` as the current one ([`GTPSA.withdesc`](https://bmad-sim.github.io/GTPSA.jl/stable/man/l_global/)), so it can convert numbers to `TPS`s. The current `Descriptor` outside of the function is not changed.
+
+Complex inputs and outputs are supported. As for the other backends, `derivative`, `jacobian` and the second-order operators assume that the function is holomorphic. `pushforward`, `pullback` and `gradient` do not: `pullback` and `gradient` then use two variables per input, for its real and its imaginary part.
 
 !!! danger
 
-    When providing a custom GTPSA `Descriptor` to `AutoGTPSA`, it is the responsibility of the user to ensure that the number of [GTPSA "variables"](https://bmad-sim.github.io/GTPSA.jl/stable/quickstart/#Calculating-a-Truncated-Power-Series) specified in the `Descriptor` is consistent with the number of inputs of the provided function. Undefined behavior and crashes may occur if this is not the case.
+    When providing a custom GTPSA `Descriptor` to `AutoGTPSA`, it is the responsibility of the user to ensure that it has the variables listed above. Undefined behavior and crashes may occur if this is not the case. The exception is `hvp`, which only needs one variable per input, to second order, because it computes the Hessian if a `Descriptor` is provided.
     Hessian entries that the `Descriptor` truncates are returned as zero: for example, a Hessian with respect to several GTPSA "parameters" needs the keywords `po = 2, ko = 2`, because the default `ko = 1` leaves out their cross terms.
 
 ### PolyesterForwardDiff

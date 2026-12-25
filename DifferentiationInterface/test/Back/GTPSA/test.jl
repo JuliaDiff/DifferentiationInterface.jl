@@ -14,11 +14,14 @@ for backend in [AutoGTPSA()]
     test_counterparts(backend)
 end
 
-# On Julia 1.10, GTPSA.withdesc uses the ScopedValues.jl package, whose internals are not type-stable
-# (since 1.11 scoped values are in Base)
-ScopedValues = parentmodule(GTPSA.ScopedValue)
-ignored_modules =
-    VERSION < v"1.11" ? (ScopedValues, ScopedValues.HashArrayMappedTries) : nothing
+# GTPSA.withdesc uses scoped values, whose internals are not type-stable (on Julia 1.10 those of
+# ScopedValues.jl)
+ignored_modules = if isdefined(Base, :HashArrayMappedTries)
+    (Base.HashArrayMappedTries,)
+else
+    ScopedValues = parentmodule(GTPSA.ScopedValue)
+    (ScopedValues, ScopedValues.HashArrayMappedTries)
+end
 
 # Test no Descriptor (use context)
 test_differentiation(
@@ -49,6 +52,14 @@ test_differentiation(
     logging = LOGGING,
 );
 
+test_differentiation(
+    AutoGTPSA(),
+    complex_scenarios();
+    type_stability = safetypestab(:full),
+    ignored_modules,
+    logging = LOGGING,
+);
+
 # The function may make TPSs from numbers: they take the Descriptor of the preparation, not the
 # current one, which is left as it is
 @testset "Current Descriptor" begin
@@ -64,6 +75,9 @@ test_differentiation(
     hess_prep = prepare_hessian(f, backend, x)
     pf_prep = prepare_pushforward(f, backend, x, tx)
     pf_prep! = prepare_pushforward(g!, zeros(2), backend, x, tx)
+    pb_prep = prepare_pullback(g, backend, x, ([1.0, 2.0],))
+    pb_prep! = prepare_pullback(g!, zeros(2), backend, x, ([1.0, 2.0],))
+    hvp_prep = prepare_hvp(f, backend, x, tx)
     der2_prep = prepare_second_derivative(h, backend, 2.0)
     @test GTPSA.desc_current == d
     @test gradient(f, grad_prep, backend, x) == 2x
@@ -72,6 +86,9 @@ test_differentiation(
     @test hessian(f, hess_prep, backend, x) == [2 0 0; 0 2 0; 0 0 2]
     @test pushforward(f, pf_prep, backend, x, tx) == (-4.0,)
     @test pushforward(g!, zeros(2), pf_prep!, backend, x, tx) == ([-4.0, 2.0],)
+    @test pullback(g, pb_prep, backend, x, ([1.0, 2.0],)) == ([6.0, 6.0, 6.0],)
+    @test pullback(g!, zeros(2), pb_prep!, backend, x, ([1.0, 2.0],)) == ([6.0, 6.0, 6.0],)
+    @test hvp(f, hvp_prep, backend, x, tx) == (2tx[1],)
     @test second_derivative(h, der2_prep, backend, 2.0) == 50.0
     @test GTPSA.desc_current == d
 end
