@@ -92,3 +92,25 @@ test_differentiation(
     @test second_derivative(h, der2_prep, backend, 2.0) == 50.0
     @test GTPSA.desc_current == d
 end
+
+# https://github.com/JuliaDiff/DifferentiationInterface.jl/issues/1015
+@testset "Functions that do not depend on x" begin
+    f(x) = 42.0
+    g(x) = [42.0, 7.0]
+    h(x) = Real[x[1], 42.0] # only one element does
+    x, tx, backend = [1.0, 2.0], ([0.5, 0.7],), AutoGTPSA()
+    @test value_and_gradient(f, backend, x) == (42.0, [0.0, 0.0])
+    @test value_and_jacobian(g, backend, x) == ([42.0, 7.0], zeros(2, 2))
+    @test value_and_jacobian(h, backend, x) == ([1.0, 42.0], [1.0 0.0; 0.0 0.0])
+    @test value_gradient_and_hessian(f, backend, x) == (42.0, [0.0, 0.0], zeros(2, 2))
+    @test value_and_pushforward(f, backend, x, tx) == (42.0, (0.0,))
+    @test value_and_pushforward(g, backend, x, tx) == ([42.0, 7.0], ([0.0, 0.0],))
+    @test pushforward!(g, ([1.0, 1.0],), backend, x, tx) == ([0.0, 0.0],)
+    @test value_and_pullback(f, backend, x, (1.0,)) == (42.0, ([0.0, 0.0],))
+    @test value_and_pullback(g, backend, x, ([1.0, 2.0],)) == ([42.0, 7.0], ([0.0, 0.0],))
+    @test value_gradient_and_hvp(f, backend, x, tx) == (42.0, [0.0, 0.0], ([0.0, 0.0],))
+    @test derivative(f, backend, 1.5) == 0.0
+    @test value_derivative_and_second_derivative(f, backend, 1.5) == (42.0, 0.0, 0.0)
+    @test value_derivative_and_second_derivative(g, backend, 1.5) ==
+        ([42.0, 7.0], [0.0, 0.0], [0.0, 0.0])
+end

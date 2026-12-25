@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Speed up `pick_batchsize` when the batch size is only known at run time ([#1076](https://github.com/JuliaDiff/DifferentiationInterface.jl/pull/1076))
+- With `AutoGTPSA`, functions that do not depend on the input have zero derivatives, instead of errors or a wrong `pushforward` ([#1015](https://github.com/JuliaDiff/DifferentiationInterface.jl/issues/1015))
 - With `AutoGTPSA`, `gradient` with complex inputs follows DI's convention ([#XXXX](https://github.com/JuliaDiff/DifferentiationInterface.jl/pull/XXXX))
 - With `AutoGTPSA`, functions that convert numbers to `TPS`s work whatever the current `Descriptor` is, and preparation no longer changes the current `Descriptor` ([#XXXX](https://github.com/JuliaDiff/DifferentiationInterface.jl/pull/XXXX))
 

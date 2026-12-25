@@ -2,7 +2,7 @@ module DifferentiationInterfaceGTPSAExt
 
 import DifferentiationInterface as DI
 using ADTypes: AutoGTPSA
-using GTPSA: GTPSA, Descriptor, Dynamic, tpstype
+using GTPSA: GTPSA, TPS, Descriptor, Dynamic, tpstype
 
 DI.check_available(::AutoGTPSA) = true
 

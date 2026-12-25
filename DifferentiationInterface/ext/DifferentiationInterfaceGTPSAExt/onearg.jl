@@ -2,6 +2,16 @@
 # evaluated with that of the preparation, because numbers that it converts to `TPS`s (e.g. in
 # `zero(eltype(x))`) take the current one. And the `Descriptor`s generated here are created in a
 # `withdesc`, so that they do not replace the current one of the user.
+function evaluate(fc, xt)
+    d = GTPSA.getdesc(first(xt))
+    return GTPSA.withdesc(() -> to_tps(fc(xt), d), d)
+end
+
+# What does not depend on x comes out of the function as a number: a constant `TPS`
+to_tps(y::TPS, d) = y
+to_tps(y::AbstractArray{<:TPS}, d) = y
+to_tps(y::Number, d) = tpstype(promote_type(typeof(y), Float64), Dynamic)(y, d)
+to_tps(y::AbstractArray, d) = map(yi -> to_tps(yi, d), y)
 
 ## Pushforward
 
@@ -81,7 +91,7 @@ function DI.value_and_pushforward(
         foreach((t, dxi) -> t[k] = dxi, prep.xt, tx[k]) # Set the slopes
     end
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    yt = GTPSA.withdesc(() -> fc(prep.xt), GTPSA.getdesc(first(prep.xt)))
+    yt = evaluate(fc, prep.xt)
     if yt isa Number
         return yt[0], ntuple(k -> yt[k], Val(B))
     else
@@ -104,7 +114,7 @@ function DI.value_and_pushforward!(
         foreach((t, dxi) -> t[k] = dxi, prep.xt, tx[k]) # Set the slopes
     end
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    yt = GTPSA.withdesc(() -> fc(prep.xt), GTPSA.getdesc(first(prep.xt)))
+    yt = evaluate(fc, prep.xt)
     for k in 1:B
         map!(t -> t[k], ty[k], yt)
     end
@@ -185,7 +195,7 @@ function DI.value_and_pullback(
     DI.check_prep(f, prep, backend, x, ty, contexts...)
     foreach((t, xi) -> t[0] = xi, prep.xt, x) # Set the scalar part (slopes set in prepare)
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    yt = GTPSA.withdesc(() -> fc(prep.xt), GTPSA.getdesc(first(prep.xt)))
+    yt = evaluate(fc, prep.xt)
     y = yt isa Number ? yt[0] : map(t -> t[0], yt)
     return y, pullback_output(yt, x, ty)
 end
@@ -239,7 +249,7 @@ function DI.gradient(
     DI.check_prep(f, prep, backend, x, contexts...)
     foreach((t, xi) -> t[0] = xi, prep.xt, x) # Set the scalar part (slopes set in prepare)
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    yt = GTPSA.withdesc(() -> fc(prep.xt), GTPSA.getdesc(first(prep.xt)))
+    yt = evaluate(fc, prep.xt)
     grad = similar(x, GTPSA.numtype(yt))
     GTPSA.gradient!(grad, yt; include_prms = true, unsafe_inbounds = true)
     return grad
@@ -256,7 +266,7 @@ function DI.gradient!(
     DI.check_prep(f, prep, backend, x, contexts...)
     foreach((t, xi) -> t[0] = xi, prep.xt, x) # Set the scalar part
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    yt = GTPSA.withdesc(() -> fc(prep.xt), GTPSA.getdesc(first(prep.xt)))
+    yt = evaluate(fc, prep.xt)
     GTPSA.gradient!(grad, yt; include_prms = true, unsafe_inbounds = true)
     return grad
 end
@@ -267,7 +277,7 @@ function DI.value_and_gradient(
     DI.check_prep(f, prep, backend, x, contexts...)
     foreach((t, xi) -> t[0] = xi, prep.xt, x) # Set the scalar part (slopes set in prepare)
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    yt = GTPSA.withdesc(() -> fc(prep.xt), GTPSA.getdesc(first(prep.xt)))
+    yt = evaluate(fc, prep.xt)
     grad = similar(x, GTPSA.numtype(yt))
     GTPSA.gradient!(grad, yt; include_prms = true, unsafe_inbounds = true)
     return yt[0], grad
@@ -284,7 +294,7 @@ function DI.value_and_gradient!(
     DI.check_prep(f, prep, backend, x, contexts...)
     foreach((t, xi) -> t[0] = xi, prep.xt, x) # Set the scalar part (slopes set in prepare)
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    yt = GTPSA.withdesc(() -> fc(prep.xt), GTPSA.getdesc(first(prep.xt)))
+    yt = evaluate(fc, prep.xt)
     GTPSA.gradient!(grad, yt; include_prms = true, unsafe_inbounds = true)
     return yt[0], grad
 end
@@ -324,7 +334,7 @@ function DI.jacobian(
     DI.check_prep(f, prep, backend, x, contexts...)
     foreach((t, xi) -> t[0] = xi, prep.xt, x) # Set the scalar part
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    yt = GTPSA.withdesc(() -> fc(prep.xt), GTPSA.getdesc(first(prep.xt)))
+    yt = evaluate(fc, prep.xt)
     jac = similar(x, GTPSA.numtype(eltype(yt)), (length(yt), length(x)))
     GTPSA.jacobian!(jac, yt; include_prms = true, unsafe_inbounds = true)
     return jac
@@ -341,7 +351,7 @@ function DI.jacobian!(
     DI.check_prep(f, prep, backend, x, contexts...)
     foreach((t, xi) -> t[0] = xi, prep.xt, x) # Set the scalar part
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    yt = GTPSA.withdesc(() -> fc(prep.xt), GTPSA.getdesc(first(prep.xt)))
+    yt = evaluate(fc, prep.xt)
     GTPSA.jacobian!(jac, yt; include_prms = true, unsafe_inbounds = true)
     return jac
 end
@@ -352,7 +362,7 @@ function DI.value_and_jacobian(
     DI.check_prep(f, prep, backend, x, contexts...)
     foreach((t, xi) -> t[0] = xi, prep.xt, x) # Set the scalar part
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    yt = GTPSA.withdesc(() -> fc(prep.xt), GTPSA.getdesc(first(prep.xt)))
+    yt = evaluate(fc, prep.xt)
     jac = similar(x, GTPSA.numtype(eltype(yt)), (length(yt), length(x)))
     GTPSA.jacobian!(jac, yt; include_prms = true, unsafe_inbounds = true)
     y = map(t -> t[0], yt)
@@ -370,7 +380,7 @@ function DI.value_and_jacobian!(
     DI.check_prep(f, prep, backend, x, contexts...)
     foreach((t, xi) -> t[0] = xi, prep.xt, x) # Set the scalar part
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    yt = GTPSA.withdesc(() -> fc(prep.xt), GTPSA.getdesc(first(prep.xt)))
+    yt = evaluate(fc, prep.xt)
     GTPSA.jacobian!(jac, yt; include_prms = true, unsafe_inbounds = true)
     y = map(t -> t[0], yt)
     return y, jac
@@ -407,7 +417,7 @@ function DI.second_derivative(
     DI.check_prep(f, prep, backend, x, contexts...)
     prep.xt[0] = x
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    yt = GTPSA.withdesc(() -> fc(prep.xt), GTPSA.getdesc(first(prep.xt)))
+    yt = evaluate(fc, prep.xt)
     if D == Nothing
         idx2 = 2
     else
@@ -436,7 +446,7 @@ function DI.second_derivative!(
     DI.check_prep(f, prep, backend, x, contexts...)
     prep.xt[0] = x
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    yt = GTPSA.withdesc(() -> fc(prep.xt), GTPSA.getdesc(first(prep.xt)))
+    yt = evaluate(fc, prep.xt)
     if D == Nothing
         idx2 = 2
     else
@@ -458,7 +468,7 @@ function DI.value_derivative_and_second_derivative(
     DI.check_prep(f, prep, backend, x, contexts...)
     prep.xt[0] = x
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    yt = GTPSA.withdesc(() -> fc(prep.xt), GTPSA.getdesc(first(prep.xt)))
+    yt = evaluate(fc, prep.xt)
     if D == Nothing
         idx2 = 2
     else
@@ -490,7 +500,7 @@ function DI.value_derivative_and_second_derivative!(
     DI.check_prep(f, prep, backend, x, contexts...)
     prep.xt[0] = x
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    yt = GTPSA.withdesc(() -> fc(prep.xt), GTPSA.getdesc(first(prep.xt)))
+    yt = evaluate(fc, prep.xt)
     y = map(t -> t[0], yt)
     if D == Nothing
         idx2 = 2
@@ -545,7 +555,7 @@ function DI.hessian(
     DI.check_prep(f, prep, backend, x, contexts...)
     foreach((t, xi) -> t[0] = xi, prep.xt, x) # Set the scalar part
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    yt = GTPSA.withdesc(() -> fc(prep.xt), GTPSA.getdesc(first(prep.xt)))
+    yt = evaluate(fc, prep.xt)
     hess = similar(x, GTPSA.numtype(yt), (length(x), length(x)))
     GTPSA.hessian!(hess, yt; include_prms = true, unsafe_inbounds = true)
     return hess
@@ -562,7 +572,7 @@ function DI.hessian!(
     DI.check_prep(f, prep, backend, x, contexts...)
     foreach((t, xi) -> t[0] = xi, prep.xt, x) # Set the scalar part
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    yt = GTPSA.withdesc(() -> fc(prep.xt), GTPSA.getdesc(first(prep.xt)))
+    yt = evaluate(fc, prep.xt)
     GTPSA.hessian!(hess, yt; include_prms = true, unsafe_inbounds = true)
     return hess
 end
@@ -577,7 +587,7 @@ function DI.value_gradient_and_hessian(
     DI.check_prep(f, prep, backend, x, contexts...)
     foreach((t, xi) -> t[0] = xi, prep.xt, x) # Set the scalar part
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    yt = GTPSA.withdesc(() -> fc(prep.xt), GTPSA.getdesc(first(prep.xt)))
+    yt = evaluate(fc, prep.xt)
     grad = similar(x, GTPSA.numtype(yt))
     GTPSA.gradient!(grad, yt; include_prms = true, unsafe_inbounds = true)
     hess = similar(x, GTPSA.numtype(yt), (length(x), length(x)))
@@ -597,7 +607,7 @@ function DI.value_gradient_and_hessian!(
     DI.check_prep(f, prep, backend, x, contexts...)
     foreach((t, xi) -> t[0] = xi, prep.xt, x) # Set the scalar part
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    yt = GTPSA.withdesc(() -> fc(prep.xt), GTPSA.getdesc(first(prep.xt)))
+    yt = evaluate(fc, prep.xt)
     GTPSA.gradient!(grad, yt; include_prms = true, unsafe_inbounds = true)
     GTPSA.hessian!(hess, yt; include_prms = true, unsafe_inbounds = true)
     return yt[0], grad, hess
@@ -650,7 +660,7 @@ function hvp_output(f, prep, x, tx::NTuple{B}, contexts...) where {B}
         foreach((t, dxi) -> t[length(x) + k] = dxi, prep.xt, tx[k])
     end
     fc = DI.fix_tail(f, map(DI.unwrap, contexts)...)
-    return GTPSA.withdesc(() -> fc(prep.xt), GTPSA.getdesc(first(prep.xt)))
+    return evaluate(fc, prep.xt)
 end
 
 function DI.hvp(
