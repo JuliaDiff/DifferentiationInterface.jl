@@ -25,7 +25,7 @@ function DI.prepare_pushforward_nokwarg(
     if D != Nothing
         d = backend.descriptor
     else
-        d = Descriptor(1, 1) # 1 variable to first order
+        d = GTPSA.withdesc(() -> Descriptor(1, 1)) # 1 variable to first order
     end
     if x isa Number
         xt = tpstype(promote_type(typeof(first(tx)), typeof(x), Float64), Dynamic)(d)
@@ -57,7 +57,7 @@ function DI.pushforward(
     fc! = DI.fix_tail(f!, map(DI.unwrap, contexts)...)
     ty = map(tx) do dx
         foreach((t, xi, dxi) -> (t[0] = xi; t[1] = dxi), prep.xt, x, dx)
-        fc!(prep.yt, prep.xt)
+        GTPSA.withdesc(() -> fc!(prep.yt, prep.xt), GTPSA.getdesc(first(prep.xt)))
         dy = map(t -> t[1], prep.yt)
         return dy
     end
@@ -80,7 +80,7 @@ function DI.pushforward!(
     for b in eachindex(tx, ty)
         dx, dy = tx[b], ty[b]
         foreach((t, xi, dxi) -> (t[0] = xi; t[1] = dxi), prep.xt, x, dx)
-        fc!(prep.yt, prep.xt)
+        GTPSA.withdesc(() -> fc!(prep.yt, prep.xt), GTPSA.getdesc(first(prep.xt)))
         map!(t -> t[1], dy, prep.yt)
     end
     map!(t -> t[0], y, prep.yt)
@@ -132,7 +132,7 @@ function DI.prepare_jacobian_nokwarg(
     if D != Nothing
         d = backend.descriptor
     else
-        d = Descriptor(length(x), 1) # n variables to first order
+        d = GTPSA.withdesc(() -> Descriptor(length(x), 1)) # n variables to first order
     end
 
     # We set the slopes of each variable to 1 here, this will always be the case for Jacobian
@@ -164,7 +164,7 @@ function DI.jacobian(
     DI.check_prep(f!, y, prep, backend, x, contexts...)
     foreach((t, xi) -> t[0] = xi, prep.xt, x) # Set the scalar part
     fc! = DI.fix_tail(f!, map(DI.unwrap, contexts)...)
-    fc!(prep.yt, prep.xt)
+    GTPSA.withdesc(() -> fc!(prep.yt, prep.xt), GTPSA.getdesc(first(prep.xt)))
     jac = similar(x, GTPSA.numtype(eltype(prep.yt)), (length(prep.yt), length(x)))
     GTPSA.jacobian!(jac, prep.yt; include_prms = true, unsafe_inbounds = true)
     map!(t -> t[0], y, prep.yt)
@@ -183,7 +183,7 @@ function DI.jacobian!(
     DI.check_prep(f!, y, prep, backend, x, contexts...)
     foreach((t, xi) -> t[0] = xi, prep.xt, x) # Set the scalar part
     fc! = DI.fix_tail(f!, map(DI.unwrap, contexts)...)
-    fc!(prep.yt, prep.xt)
+    GTPSA.withdesc(() -> fc!(prep.yt, prep.xt), GTPSA.getdesc(first(prep.xt)))
     GTPSA.jacobian!(jac, prep.yt; include_prms = true, unsafe_inbounds = true)
     map!(t -> t[0], y, prep.yt)
     return jac
