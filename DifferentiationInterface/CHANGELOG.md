@@ -13,8 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Update GTPSA extension for GTPSA v2, dropping support for GTPSA v1 ([#XXXX](https://github.com/JuliaDiff/DifferentiationInterface.jl/pull/XXXX))
-- With `AutoGTPSA`, `pushforward`, `pullback` and `hvp` evaluate the function once for all tangents, `pullback` has a custom implementation, and `hvp` no longer computes the Hessian. A custom `Descriptor` needs as many variables as there are tangents in `pushforward` ([#XXXX](https://github.com/JuliaDiff/DifferentiationInterface.jl/pull/XXXX))
+- Update GTPSA extension for GTPSA v2, dropping support for GTPSA v1 ([#1107](https://github.com/JuliaDiff/DifferentiationInterface.jl/pull/1107))
+- With `AutoGTPSA`, `pushforward`, `pullback` and `hvp` evaluate the function once for all tangents, `pullback` has a custom implementation, and `hvp` no longer computes the Hessian. A custom `Descriptor` needs as many variables as there are tangents in `pushforward` ([#1107](https://github.com/JuliaDiff/DifferentiationInterface.jl/pull/1107))
 
 ### Deprecated
 
@@ -24,8 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Speed up `pick_batchsize` when the batch size is only known at run time ([#1076](https://github.com/JuliaDiff/DifferentiationInterface.jl/pull/1076))
 - With `AutoGTPSA`, functions that do not depend on the input have zero derivatives, instead of errors or a wrong `pushforward` ([#1015](https://github.com/JuliaDiff/DifferentiationInterface.jl/issues/1015))
-- With `AutoGTPSA`, `gradient` with complex inputs follows DI's convention ([#XXXX](https://github.com/JuliaDiff/DifferentiationInterface.jl/pull/XXXX))
-- With `AutoGTPSA`, functions that convert numbers to `TPS`s work whatever the current `Descriptor` is, and preparation no longer changes the current `Descriptor` ([#XXXX](https://github.com/JuliaDiff/DifferentiationInterface.jl/pull/XXXX))
+- With `AutoGTPSA`, `gradient` with complex inputs follows DI's convention ([#1107](https://github.com/JuliaDiff/DifferentiationInterface.jl/pull/1107))
+- With `AutoGTPSA`, functions that convert numbers to `TPS`s work whatever the current `Descriptor` is, and preparation no longer changes the current `Descriptor` ([#1107](https://github.com/JuliaDiff/DifferentiationInterface.jl/pull/1107))
 
 ## [0.7.21](https://github.com/JuliaDiff/DifferentiationInterface.jl/compare/DifferentiationInterface-v0.7.20...v0.7.21)
 
