@@ -164,6 +164,45 @@ end
     @test I == DifferentiationInterface.jacobian(
         f_nocontext, AutoEnzyme(; mode = Enzyme.Reverse), rand(10), ConstantOrCache(nothing)
     )
+
+    # Split no-primal mode helper mirrors reverse_split_withprimal
+    ext = Base.get_extension(DifferentiationInterface, :DifferentiationInterfaceEnzymeExt)
+    @test ext.reverse_split_noprimal(
+        AutoEnzyme(; function_annotation = Enzyme.Const)
+    ) === Enzyme.ReverseSplitNoPrimal
+    @test ext.reverse_split_noprimal(AutoEnzyme()) ===
+        Enzyme.EnzymeCore.set_err_if_func_written(Enzyme.ReverseSplitNoPrimal)
+    @test ext.reverse_split_noprimal(AutoEnzyme(; mode = Enzyme.ReverseWithPrimal)) ===
+        Enzyme.EnzymeCore.set_err_if_func_written(Enzyme.ReverseSplitNoPrimal)
+
+    # Batched in-place pullback avoids tuple IdDict/IdSet allocation in make_zero!
+    function scale!(y, x)
+        y .= 2.0 .* x
+        return nothing
+    end
+    function batched_pullback_allocs()
+        x = rand(8)
+        y = similar(x)
+        tx = ntuple(_ -> similar(x), Val(4))
+        ty = ntuple(_ -> ones(8), Val(4))
+        backend = AutoEnzyme(; mode = Enzyme.Reverse)
+        prep = prepare_pullback(scale!, y, backend, x, ty)
+        value_and_pullback!(scale!, y, tx, prep, backend, x, ty)
+        return @allocated value_and_pullback!(scale!, y, tx, prep, backend, x, ty)
+    end
+    @test batched_pullback_allocs() == 0
+
+    function single_pushforward_allocs()
+        x = rand(8)
+        y = similar(x)
+        tx = (ones(8),)
+        ty = (similar(x),)
+        backend = AutoEnzyme(; mode = Enzyme.Forward)
+        prep = prepare_pushforward(scale!, y, backend, x, tx)
+        value_and_pushforward!(scale!, y, ty, prep, backend, x, tx)
+        return @allocated value_and_pushforward!(scale!, y, ty, prep, backend, x, tx)
+    end
+    @test single_pushforward_allocs() == 0
 end
 
 @testset "Hints" begin
