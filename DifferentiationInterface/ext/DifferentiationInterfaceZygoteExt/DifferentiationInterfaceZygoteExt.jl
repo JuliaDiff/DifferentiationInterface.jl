@@ -2,14 +2,22 @@ module DifferentiationInterfaceZygoteExt
 
 using ADTypes: AutoForwardDiff, AutoZygote
 import DifferentiationInterface as DI
-using ForwardDiff: ForwardDiff
+using ForwardDiff: ForwardDiff, Dual, Partials, Tag, partials, value
 using Zygote:
+    Zygote,
+    AbstractThunk,
+    AbstractZero,
     Buffer,
+    Context,
     ZygoteRuleConfig,
+    _pullback,
+    accum,
+    grad_mut,
     gradient,
     hessian,
     jacobian,
     pullback,
+    unthunk,
     withgradient,
     withjacobian
 
@@ -327,5 +335,7 @@ function DI.value_gradient_and_hessian!(
     DI.hessian!(f, hess, prep, backend, x, contexts...)
     return y, grad, hess
 end
+
+include("forwarddiff_pushforward.jl")
 
 end
