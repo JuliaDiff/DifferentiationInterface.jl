@@ -158,7 +158,7 @@ function DI.value_and_pullback!(
     foreach(copyto!, ty_copy, ty)
     mode = reverse_noprimal(backend)
     f!_and_df! = get_f_and_df_prepared!(df!, f!, backend, Val(B))
-    make_zero!(tx)
+    foreach(make_zero!, tx)
     ty = ty_copy
     x_and_tx = BatchDuplicated(x, tx)
     y_and_ty = BatchDuplicated(y, ty)

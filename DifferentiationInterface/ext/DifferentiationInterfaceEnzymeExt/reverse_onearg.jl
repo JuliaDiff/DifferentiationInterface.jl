@@ -72,31 +72,50 @@ end
 
 ### Out-of-place
 
-function DI.value_and_pullback(
+function _pullback(
+        mode::ReverseModeSplit{ReturnPrimal},
         f::F,
         prep::EnzymeReverseOneArgPullbackPrep,
         backend::AutoEnzyme{<:Union{ReverseMode, Nothing}},
         x,
         ty::NTuple{1},
         contexts::Vararg{DI.Context, C},
-    ) where {F, C}
-    DI.check_prep(f, prep, backend, x, ty, contexts...)
+    ) where {ReturnPrimal, F, C}
     (; df, context_shadows, y_example) = prep
-    mode = reverse_split_withprimal(backend)
     f_and_df = force_annotation(get_f_and_df_prepared!(df, f, backend, Val(1)))
     IA = guess_activity(typeof(x), mode)
     RA = guess_activity(typeof(y_example), mode)
     dx = make_zero(x)
     annotated_contexts = translate_prepared!(context_shadows, contexts, Val(1))
-    dinputs, result = seeded_autodiff_thunk(
+    res = seeded_autodiff_thunk(
         mode, only(ty), f_and_df, RA, annotate(IA, x, dx), annotated_contexts...
     )
-    new_dx = first(dinputs)
-    if isnothing(new_dx)
-        return result, (dx,)
-    else
-        return result, (new_dx,)
-    end
+    new_dx = first(first(res))
+    tx = isnothing(new_dx) ? (dx,) : (new_dx,)
+    return ReturnPrimal ? (last(res), tx) : tx
+end
+
+function _pullback(
+        mode::ReverseModeSplit{ReturnPrimal},
+        f::F,
+        prep::EnzymeReverseOneArgPullbackPrep,
+        backend::AutoEnzyme{<:Union{ReverseMode, Nothing}},
+        x,
+        ty::NTuple{B},
+        contexts::Vararg{DI.Context, C},
+    ) where {ReturnPrimal, F, B, C}
+    (; df, context_shadows, y_example) = prep
+    f_and_df = force_annotation(get_f_and_df_prepared!(df, f, backend, Val(B)))
+    IA = batchify_activity(guess_activity(typeof(x), mode), Val(B))
+    RA = batchify_activity(guess_activity(typeof(y_example), mode), Val(B))
+    tx = ntuple(_ -> make_zero(x), Val(B))
+    annotated_contexts = translate_prepared!(context_shadows, contexts, Val(B))
+    res = batch_seeded_autodiff_thunk(
+        mode, ty, f_and_df, RA, annotate(IA, x, tx), annotated_contexts...
+    )
+    new_tx = values(first(first(res)))
+    res_tx = isnothing(new_tx) ? tx : new_tx
+    return ReturnPrimal ? (last(res), res_tx) : res_tx
 end
 
 function DI.value_and_pullback(
@@ -108,22 +127,9 @@ function DI.value_and_pullback(
         contexts::Vararg{DI.Context, C},
     ) where {F, B, C}
     DI.check_prep(f, prep, backend, x, ty, contexts...)
-    (; df, context_shadows, y_example) = prep
-    mode = reverse_split_withprimal(backend)
-    f_and_df = force_annotation(get_f_and_df_prepared!(df, f, backend, Val(B)))
-    IA = batchify_activity(guess_activity(typeof(x), mode), Val(B))
-    RA = batchify_activity(guess_activity(typeof(y_example), mode), Val(B))
-    tx = ntuple(_ -> make_zero(x), Val(B))
-    annotated_contexts = translate_prepared!(context_shadows, contexts, Val(B))
-    dinputs, result = batch_seeded_autodiff_thunk(
-        mode, ty, f_and_df, RA, annotate(IA, x, tx), annotated_contexts...
+    return _pullback(
+        reverse_split_withprimal(backend), f, prep, backend, x, ty, contexts...
     )
-    new_tx = values(first(dinputs))
-    if isnothing(new_tx)
-        return result, tx
-    else
-        return result, new_tx
-    end
 end
 
 function DI.pullback(
@@ -131,16 +137,17 @@ function DI.pullback(
         prep::EnzymeReverseOneArgPullbackPrep,
         backend::AutoEnzyme{<:Union{ReverseMode, Nothing}},
         x,
-        ty::NTuple,
+        ty::NTuple{B},
         contexts::Vararg{DI.Context, C},
-    ) where {F, C}
+    ) where {F, B, C}
     DI.check_prep(f, prep, backend, x, ty, contexts...)
-    return last(DI.value_and_pullback(f, prep, backend, x, ty, contexts...))
+    return _pullback(reverse_split_noprimal(backend), f, prep, backend, x, ty, contexts...)
 end
 
 ### In-place
 
-function DI.value_and_pullback!(
+function _pullback!(
+        mode::ReverseModeSplit{ReturnPrimal},
         f::F,
         tx::NTuple{1},
         prep::EnzymeReverseOneArgPullbackPrep,
@@ -148,19 +155,38 @@ function DI.value_and_pullback!(
         x,
         ty::NTuple{1},
         contexts::Vararg{DI.Context, C},
-    ) where {F, C}
-    DI.check_prep(f, prep, backend, x, ty, contexts...)
+    ) where {ReturnPrimal, F, C}
     (; df, context_shadows, y_example) = prep
-    mode = reverse_split_withprimal(backend)
     f_and_df = force_annotation(get_f_and_df_prepared!(df, f, backend, Val(1)))
     RA = guess_activity(typeof(y_example), mode)
     dx = only(tx)
     make_zero!(dx)
     annotated_contexts = translate_prepared!(context_shadows, contexts, Val(1))
-    _, result = seeded_autodiff_thunk(
+    res = seeded_autodiff_thunk(
         mode, only(ty), f_and_df, RA, Duplicated(x, dx), annotated_contexts...
     )
-    return result, tx
+    return ReturnPrimal ? (last(res), tx) : tx
+end
+
+function _pullback!(
+        mode::ReverseModeSplit{ReturnPrimal},
+        f::F,
+        tx::NTuple{B},
+        prep::EnzymeReverseOneArgPullbackPrep,
+        backend::AutoEnzyme{<:Union{ReverseMode, Nothing}},
+        x,
+        ty::NTuple{B},
+        contexts::Vararg{DI.Context, C},
+    ) where {ReturnPrimal, F, B, C}
+    (; df, context_shadows, y_example) = prep
+    f_and_df = force_annotation(get_f_and_df_prepared!(df, f, backend, Val(B)))
+    RA = batchify_activity(guess_activity(typeof(y_example), mode), Val(B))
+    foreach(make_zero!, tx)
+    annotated_contexts = translate_prepared!(context_shadows, contexts, Val(B))
+    res = batch_seeded_autodiff_thunk(
+        mode, ty, f_and_df, RA, BatchDuplicated(x, tx), annotated_contexts...
+    )
+    return ReturnPrimal ? (last(res), tx) : tx
 end
 
 function DI.value_and_pullback!(
@@ -173,29 +199,24 @@ function DI.value_and_pullback!(
         contexts::Vararg{DI.Context, C},
     ) where {F, B, C}
     DI.check_prep(f, prep, backend, x, ty, contexts...)
-    (; df, context_shadows, y_example) = prep
-    mode = reverse_split_withprimal(backend)
-    f_and_df = force_annotation(get_f_and_df_prepared!(df, f, backend, Val(B)))
-    RA = batchify_activity(guess_activity(typeof(y_example), mode), Val(B))
-    make_zero!(tx)
-    annotated_contexts = translate_prepared!(context_shadows, contexts, Val(B))
-    _, result = batch_seeded_autodiff_thunk(
-        mode, ty, f_and_df, RA, BatchDuplicated(x, tx), annotated_contexts...
+    return _pullback!(
+        reverse_split_withprimal(backend), f, tx, prep, backend, x, ty, contexts...
     )
-    return result, tx
 end
 
 function DI.pullback!(
         f::F,
-        tx::NTuple,
+        tx::NTuple{B},
         prep::EnzymeReverseOneArgPullbackPrep,
         backend::AutoEnzyme{<:Union{ReverseMode, Nothing}},
         x,
-        ty::NTuple,
+        ty::NTuple{B},
         contexts::Vararg{DI.Context, C},
-    ) where {F, C}
+    ) where {F, B, C}
     DI.check_prep(f, prep, backend, x, ty, contexts...)
-    return last(DI.value_and_pullback!(f, tx, prep, backend, x, ty, contexts...))
+    return _pullback!(
+        reverse_split_noprimal(backend), f, tx, prep, backend, x, ty, contexts...
+    )
 end
 
 ## Gradient

@@ -82,6 +82,29 @@ end
 function DI.value_and_pushforward!(
         f!::F,
         y,
+        ty::NTuple{1},
+        prep::EnzymeTwoArgPushforwardPrep,
+        backend::AutoEnzyme{<:Union{ForwardMode, Nothing}},
+        x,
+        tx::NTuple{1},
+        contexts::Vararg{DI.Context, C},
+    ) where {F, C}
+    DI.check_prep(f!, y, prep, backend, x, tx, contexts...)
+    (; df!, context_shadows) = prep
+    mode = forward_noprimal(backend)
+    f!_and_df! = get_f_and_df_prepared!(df!, f!, backend, Val(1))
+    dx = only(tx)
+    dy = only(ty)
+    x_and_dx = Duplicated(x, dx)
+    y_and_dy = Duplicated(y, dy)
+    annotated_contexts = translate_prepared!(context_shadows, contexts, Val(1))
+    autodiff(mode, f!_and_df!, Const, y_and_dy, x_and_dx, annotated_contexts...)
+    return y, ty
+end
+
+function DI.value_and_pushforward!(
+        f!::F,
+        y,
         ty::NTuple{B},
         prep::EnzymeTwoArgPushforwardPrep,
         backend::AutoEnzyme{<:Union{ForwardMode, Nothing}},
